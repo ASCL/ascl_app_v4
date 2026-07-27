@@ -1,0 +1,560 @@
+{% extends "admin/base.html" %}
+
+{% block title %}EMAC Links — ASCL Admin{% endblock %}
+
+{% block admin_content %}
+<h1>EMAC Links</h1>
+
+<p class="emac-intro">
+	EMAC links live in the <code>link</code> table (<code>link_type_pk = 1</code>), not in a
+	<code>codes</code> column. This page merges that table with every curator note that mentions
+	EMAC, so the two sources can be compared.
+</p>
+
+<div class="emac-stats">
+	<div class="emac-stat">
+		<span class="emac-stat-value">{{ summary.public_codes_with_link }}</span>
+		<span class="emac-stat-label">public codes with an EMAC link</span>
+	</div>
+	<div class="emac-stat">
+		<span class="emac-stat-value">{{ summary.coverage_pct }}%</span>
+		<span class="emac-stat-label">of {{ summary.total_public_codes }} public codes</span>
+	</div>
+	<div class="emac-stat">
+		<span class="emac-stat-value">{{ summary.total_links }}</span>
+		<span class="emac-stat-label">EMAC link rows</span>
+	</div>
+	<div class="emac-stat">
+		<span class="emac-stat-value">{{ summary.codes_with_note }}</span>
+		<span class="emac-stat-label">codes with EMAC in notes</span>
+	</div>
+	<div class="emac-stat {% if counts['note-only'] %}emac-stat-warn{% endif %}">
+		<span class="emac-stat-value">{{ counts['note-only'] }}</span>
+		<span class="emac-stat-label">noted but no link</span>
+	</div>
+	<div class="emac-stat {% if counts['duplicate-cid'] %}emac-stat-warn{% endif %}">
+		<span class="emac-stat-value">{{ counts['duplicate-cid'] }}</span>
+		<span class="emac-stat-label">codes sharing a cid</span>
+	</div>
+</div>
+
+{% if summary.by_year %}
+<div class="emac-year-block">
+	<span class="filter-label">Added</span>
+	<div class="emac-years">
+		{% set max_year = [summary.by_year|map(attribute=1)|max, summary.undated]|max %}
+		{% for year, count in summary.by_year %}
+		<div class="emac-year">
+			<div class="emac-year-bar-wrap">
+				<div class="emac-year-bar" style="height: {{ (100.0 * count / max_year)|round|int }}%"></div>
+			</div>
+			<div class="emac-year-count">{{ count }}</div>
+			<div class="emac-year-label">{{ year }}</div>
+		</div>
+		{% endfor %}
+		{% if summary.undated %}
+		<div class="emac-year">
+			<div class="emac-year-bar-wrap">
+				<div class="emac-year-bar emac-year-bar-undated" style="height: {{ (100.0 * summary.undated / max_year)|round|int }}%"></div>
+			</div>
+			<div class="emac-year-count">{{ summary.undated }}</div>
+			<div class="emac-year-label">no date</div>
+		</div>
+		{% endif %}
+	</div>
+	<p class="emac-year-note">
+		Dated from the curator note line recording the EMAC link. Notes where the
+		EMAC line carries no date stamp (often a bare URL on its own line) are
+		counted as &ldquo;no date&rdquo;.
+	</p>
+</div>
+{% endif %}
+
+{% if summary.duplicate_cids %}
+<div class="attention-alert">
+	<strong>Duplicate cids:</strong>
+	{% for cid, ids in summary.duplicate_cids.items() %}
+	<code>{{ cid }}</code> &rarr; {{ ids|join(', ') }}{% if not loop.last %}; {% endif %}
+	{% endfor %}
+</div>
+{% endif %}
+
+<div class="filter-groups">
+<div class="status-filters" id="emac-filters">
+	<span class="filter-label">Show:</span>
+	<button class="filter-btn active" data-filter="all" onclick="setEmacFilter(this)">
+		All <span class="filter-count">{{ counts.all }}</span>
+	</button>
+	<button class="filter-btn" data-filter="both" onclick="setEmacFilter(this)">
+		Link + note <span class="filter-count">{{ counts.both }}</span>
+	</button>
+	<button class="filter-btn" data-filter="link-only" onclick="setEmacFilter(this)">
+		Link, no note <span class="filter-count">{{ counts['link-only'] }}</span>
+	</button>
+	<button class="filter-btn" data-filter="note-only" onclick="setEmacFilter(this)">
+		Note, no link <span class="filter-count">{{ counts['note-only'] }}</span>
+	</button>
+	<button class="filter-btn" data-filter="duplicate-cid" onclick="setEmacFilter(this)">
+		Duplicate cid <span class="filter-count">{{ counts['duplicate-cid'] }}</span>
+	</button>
+	<button class="filter-btn" data-filter="missing-cid" onclick="setEmacFilter(this)">
+		No cid <span class="filter-count">{{ counts['missing-cid'] }}</span>
+	</button>
+	<button class="filter-btn" data-filter="not-public" onclick="setEmacFilter(this)">
+		Not public <span class="filter-count">{{ counts['not-public'] }}</span>
+	</button>
+</div>
+</div>
+
+<div class="broken-links-toolbar">
+	<input type="text" id="emac-filter-text" class="broken-filter" placeholder="Filter by ASCL ID, title, cid, or note text...">
+	<span class="broken-count" id="emac-count"></span>
+	<a class="emac-csv" href="{{ url_for('admin_page.emac_links', format='csv') }}">Download CSV</a>
+</div>
+
+{% if rows %}
+<div class="broken-links-wrap">
+{# Each code is its own <tbody> group: the ASCL ID cell spans the group's rows,
+   while the title, URL and notes get full-width stacked rows beneath it. #}
+<table class="data-table" id="emac-table">
+	<colgroup>
+		<col class="col-id">
+		<col class="col-main">
+		<col class="col-cid">
+		<col class="col-src">
+		<col class="col-added">
+	</colgroup>
+	<thead>
+		<tr>
+			<th>ASCL ID</th>
+			<th>Code &amp; EMAC link</th>
+			<th>cid</th>
+			<th>Sources</th>
+			<th>Added</th>
+		</tr>
+	</thead>
+	{% for row in rows %}
+	{# A note line that is just the link URL adds nothing — but one carrying a
+	   *different* URL is exactly the discrepancy this page is for, so keep it. #}
+	{% set shown_notes = row.note_lines | rejectattr('text', 'in', row.urls) | list %}
+	{% set span = 3 if shown_notes else 2 %}
+	<tbody class="emac-group" data-flags="{{ row.flags|join(' ') }}">
+		<tr class="emac-line-title">
+			<td class="emac-id-cell" rowspan="{{ span }}">
+				<a href="/{{ row.ascl_id }}">{{ row.ascl_id }}</a>
+				{% if not row.published %}<br><span class="signal-badge">unpublished</span>{% endif %}
+				{% if row.archived %}<br><span class="signal-badge">archived</span>{% endif %}
+			</td>
+			<td class="emac-title-cell">
+				<a href="{{ url_for('admin_page.update_code', pk=row.code_pk) }}">{{ row.title }}</a>
+			</td>
+			<td class="emac-cid">
+				{{ row.cids|join(', ') if row.cids else '&mdash;'|safe }}
+				{% if row.duplicate_with %}
+				<br><span class="signal-badge domain-changed">also {{ row.duplicate_with|join(', ') }}</span>
+				{% endif %}
+			</td>
+			<td class="emac-sources">
+				{% if row.has_link %}<span class="emac-src emac-src-link">link</span>{% endif %}
+				{% if row.has_note %}<span class="emac-src emac-src-note">note</span>{% endif %}
+			</td>
+			<td class="date-cell">{{ row.added or '&mdash;'|safe }}</td>
+		</tr>
+		<tr class="emac-line-url">
+			<td class="emac-url-cell" colspan="4">
+				{% for url in row.urls %}
+				<a href="{{ url }}" target="_blank" rel="noopener">{{ url }}</a>
+				<span class="copy-btn" title="Copy URL" onclick="copyEmacUrl(this, '{{ url|e }}')">&#x29C9;</span>
+				{% if not loop.last %}<br>{% endif %}
+				{% else %}
+				<span class="emac-missing">no row in the link table &mdash; EMAC appears only in the notes</span>
+				{% endfor %}
+			</td>
+		</tr>
+		{% if shown_notes %}
+		<tr class="emac-line-note">
+			<td class="emac-note-cell" colspan="4">
+				{% for line in shown_notes %}
+				<div class="emac-note-line">
+					{% if line.date %}<span class="emac-note-date">{{ line.date }}{% if line.initials %} {{ line.initials }}{% endif %}</span>{% endif %}
+					{{ line.text }}
+				</div>
+				{% endfor %}
+			</td>
+		</tr>
+		{% endif %}
+	</tbody>
+	{% endfor %}
+</table>
+</div>
+{% else %}
+<p>No EMAC links or EMAC note mentions found.</p>
+{% endif %}
+
+<style>
+/* Shared table/filter styling (mirrors admin/broken_links.html) */
+.data-table {
+	width: 100%;
+	background: white;
+	border-collapse: collapse;
+	box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+}
+.data-table thead {
+	background: #262255;
+	color: white;
+}
+.data-table th,
+.data-table td {
+	text-align: left;
+	border-bottom: 1px solid #ddd;
+}
+#emac-table {
+	table-layout: fixed;
+	min-width: 780px;
+}
+#emac-table th,
+#emac-table td {
+	padding: 5px 8px;
+	font-size: 12px;
+	line-height: 1.35;
+	vertical-align: top;
+	border-bottom: none;
+}
+#emac-table .col-id    { width: 96px; }
+#emac-table .col-main  { width: auto; }
+#emac-table .col-cid   { width: 130px; }
+#emac-table .col-src   { width: 92px; }
+#emac-table .col-added { width: 92px; }
+
+/* One <tbody> per code — the group, not the row, is the visual unit. */
+.emac-group {
+	border-top: 1px solid #ddd;
+}
+.emac-group:hover {
+	background: #f3f7fb;
+}
+.emac-group.row-alt {
+	background: #f8f9fa;
+}
+.emac-group.row-alt:hover {
+	background: #f3f7fb;
+}
+
+.emac-id-cell {
+	border-right: 1px solid #e4e4e4;
+	white-space: nowrap;
+	font-weight: 600;
+	padding-top: 7px !important;
+}
+.emac-line-title .emac-title-cell {
+	font-size: 13px;
+	font-weight: 600;
+	padding-top: 7px !important;
+}
+.emac-line-title .emac-title-cell a {
+	color: #262255;
+}
+.emac-line-url .emac-url-cell {
+	padding-top: 0 !important;
+	padding-bottom: 4px !important;
+	word-break: break-all;
+}
+.emac-line-url .emac-url-cell a {
+	color: #2980b9;
+	font-family: monospace;
+	font-size: 12px;
+}
+.emac-line-note .emac-note-cell {
+	padding-top: 0 !important;
+	padding-bottom: 8px !important;
+}
+
+.filter-groups {
+	margin-bottom: 10px;
+}
+.status-filters {
+	display: flex;
+	gap: 6px;
+	margin-bottom: 4px;
+	flex-wrap: wrap;
+	align-items: center;
+}
+.filter-label {
+	font-size: 12px;
+	font-weight: 600;
+	color: #888;
+	text-transform: uppercase;
+	letter-spacing: 0.3px;
+	width: 60px;
+	flex-shrink: 0;
+	text-align: right;
+	margin-right: 4px;
+}
+.filter-btn {
+	padding: 5px 12px;
+	border: 1px solid #ccc;
+	border-radius: 4px;
+	background: #f8f8f8;
+	cursor: pointer;
+	font-size: 13px;
+	color: #555;
+	transition: all 0.15s;
+}
+.filter-btn:hover {
+	background: #e8e8e8;
+}
+.filter-btn.active {
+	background: #262255;
+	color: #fff;
+	border-color: #262255;
+}
+.filter-count {
+	font-weight: 600;
+	margin-left: 2px;
+}
+
+.broken-links-toolbar {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	margin-bottom: 10px;
+}
+.broken-filter {
+	width: 350px;
+	padding: 6px 10px;
+	border: 1px solid #ccc;
+	border-radius: 4px;
+	font-size: 14px;
+}
+.broken-count {
+	font-size: 13px;
+	color: #888;
+}
+.broken-links-wrap {
+	overflow-x: auto;
+}
+.copy-btn {
+	cursor: pointer;
+	color: #aaa;
+	font-size: 13px;
+	margin-left: 4px;
+	vertical-align: middle;
+}
+.copy-btn:hover {
+	color: #352bb3;
+}
+.copy-btn.copied {
+	color: #27ae60;
+}
+.date-cell {
+	white-space: nowrap;
+	font-size: 11px;
+	color: #888;
+}
+.signal-badge {
+	display: inline-block;
+	font-size: 10px;
+	padding: 1px 5px;
+	border-radius: 3px;
+	margin-top: 2px;
+	background: #e2e3e5;
+	color: #495057;
+}
+.domain-changed {
+	background: #fff3cd;
+	color: #856404;
+}
+
+.emac-intro {
+	font-size: 14px;
+	color: #555;
+	max-width: 900px;
+	margin-bottom: 16px;
+}
+.emac-intro code {
+	background: #f2f2f2;
+	padding: 1px 4px;
+	border-radius: 3px;
+}
+
+.emac-stats {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 10px;
+	margin-bottom: 18px;
+}
+.emac-stat {
+	border: 1px solid #ddd;
+	border-left: 3px solid #3498db;
+	border-radius: 4px;
+	padding: 8px 14px;
+	min-width: 130px;
+	background: #fbfbfb;
+}
+.emac-stat-warn {
+	border-left-color: #e67e22;
+	background: #fff8f0;
+}
+.emac-stat-value {
+	display: block;
+	font-size: 22px;
+	font-weight: 600;
+	color: #2c3e50;
+	line-height: 1.2;
+}
+.emac-stat-label {
+	display: block;
+	font-size: 12px;
+	color: #777;
+}
+
+.emac-year-block {
+	display: flex;
+	align-items: flex-start;
+	gap: 10px;
+	flex-wrap: wrap;
+	margin-bottom: 18px;
+}
+.emac-years {
+	display: flex;
+	gap: 10px;
+	align-items: flex-end;
+}
+.emac-year {
+	text-align: center;
+	width: 46px;
+}
+.emac-year-bar-wrap {
+	height: 52px;
+	display: flex;
+	align-items: flex-end;
+	justify-content: center;
+}
+.emac-year-bar {
+	width: 22px;
+	background: #3498db;
+	border-radius: 2px 2px 0 0;
+	min-height: 2px;
+}
+.emac-year-bar-undated {
+	background: #bdc3c7;
+}
+.emac-year-count {
+	font-size: 12px;
+	font-weight: 600;
+	color: #2c3e50;
+}
+.emac-year-label {
+	font-size: 11px;
+	color: #888;
+}
+.emac-year-note {
+	font-size: 12px;
+	color: #999;
+	align-self: flex-end;
+	margin: 0 0 4px 0;
+}
+
+.emac-csv {
+	margin-left: auto;
+	font-size: 13px;
+	color: #2980b9;
+	white-space: nowrap;
+}
+
+.emac-sources {
+	white-space: nowrap;
+}
+.emac-src {
+	display: inline-block;
+	font-size: 11px;
+	padding: 1px 6px;
+	border-radius: 3px;
+	margin-right: 3px;
+}
+.emac-src-link {
+	background: #d6eaf8;
+	color: #1b4f72;
+}
+.emac-src-note {
+	background: #e8e8e8;
+	color: #555;
+}
+.emac-missing {
+	color: #c0392b;
+	font-size: 12px;
+}
+.emac-cid {
+	font-family: monospace;
+	font-size: 12px;
+}
+.emac-note-cell {
+	font-size: 12px;
+	color: #555;
+}
+.emac-note-line {
+	margin-bottom: 2px;
+}
+.emac-note-date {
+	color: #999;
+	font-family: monospace;
+	margin-right: 4px;
+}
+</style>
+
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+	// Each code is a <tbody> group of stacked rows — filter the group, not the row.
+	var rows = Array.prototype.slice.call(document.querySelectorAll('.emac-group'));
+	var filterInput = document.getElementById('emac-filter-text');
+	var countEl = document.getElementById('emac-count');
+	var activeFilter = 'all';
+
+	function applyFilters() {
+		var q = filterInput.value.toLowerCase().trim();
+		var visible = 0, matched = 0, stripe = 0;
+
+		rows.forEach(function(row) {
+			var flags = (row.getAttribute('data-flags') || '').split(' ');
+			var matchesFlag = (activeFilter === 'all') || flags.indexOf(activeFilter) >= 0;
+			var matchesText = !q || row.textContent.toLowerCase().indexOf(q) >= 0;
+			var show = matchesFlag && matchesText;
+			row.style.display = show ? '' : 'none';
+
+			if (matchesFlag) matched++;
+			if (show) {
+				visible++;
+				row.classList.toggle('row-alt', stripe % 2 === 1);
+				stripe++;
+			}
+		});
+
+		countEl.textContent = q ? (visible + ' / ' + matched + ' shown') : (matched + ' codes');
+	}
+
+	window.setEmacFilter = function(btn) {
+		btn.parentNode.querySelectorAll('.filter-btn').forEach(function(b) {
+			b.classList.remove('active');
+		});
+		btn.classList.add('active');
+		activeFilter = btn.getAttribute('data-filter');
+		applyFilters();
+	};
+
+	filterInput.addEventListener('input', applyFilters);
+	applyFilters();
+
+	window.copyEmacUrl = function(el, url) {
+		navigator.clipboard.writeText(url).then(function() {
+			el.classList.add('copied');
+			var orig = el.innerHTML;
+			el.innerHTML = '&#x2713;';
+			setTimeout(function() {
+				el.classList.remove('copied');
+				el.innerHTML = orig;
+			}, 1500);
+		});
+	};
+});
+</script>
+{% endblock %}

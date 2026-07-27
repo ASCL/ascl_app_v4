@@ -2364,6 +2364,254 @@ def broken_links():
 	)
 
 
+# ==========================================
+# EMAC Links
+# ==========================================
+
+# A curator note line opens with a YYYYMMDD stamp, optionally followed by
+# curator initials: "20250418 aa: Added EMAC link", "20250304 aa/EMAC".
+_EMAC_NOTE_LINE_RE = re.compile(r"^((?:19|20)\d{2}(?:0[1-9]|1[0-2])\d{2})\b[:\s]*(.*)$")
+_EMAC_INITIALS_RE = re.compile(r"^([A-Za-z]{1,4})\s*[:/]\s*(.*)$")
+
+# Case-sensitive so "emacss" (a code name) doesn't match; the URL form is
+# matched separately since some note lines carry only the bare URL.
+_EMAC_WORD_RE = re.compile(r"\bEMAC\b")
+
+
+def _emac_cid(url):
+	"""Return the EMAC catalog id (cid) from an EMAC URL, or None."""
+	match = re.search(r"[?&]cid=([^&#\s]+)", url or "")
+	return match.group(1) if match else None
+
+
+def _emac_note_lines(note_text):
+	"""Return note lines that mention EMAC, as dicts of date/initials/text.
+
+	Notes are a running log of dated entries, but an entry can wrap onto later
+	lines (the EMAC URL usually sits on its own line). Only a date on the EMAC
+	line itself is used — a wrapped line carries no reliable date, and the entry
+	above it is often about something else entirely.
+	"""
+	found = []
+
+	for line in (note_text or "").splitlines():
+		line = line.strip()
+		if not line:
+			continue
+		if not (_EMAC_WORD_RE.search(line) or "emac.gsfc" in line.lower()):
+			continue
+
+		date = None
+		text = line
+		match = _EMAC_NOTE_LINE_RE.match(line)
+		if match:
+			date_str, text = match.groups()
+			date = f"{date_str[0:4]}-{date_str[4:6]}-{date_str[6:8]}"
+
+		initials = ""
+		initials_match = _EMAC_INITIALS_RE.match(text)
+		if date and initials_match:
+			initials, text = initials_match.group(1).lower(), initials_match.group(2)
+
+		found.append({
+			"date": date,
+			"year": date[0:4] if date else None,
+			"initials": initials,
+			"text": text,
+		})
+	return found
+
+
+def _emac_rows(db_session):
+	"""Build the per-code EMAC overview: link table rows merged with note mentions.
+
+	Returns (rows, summary). Each row covers one code that either carries an
+	EMAC link (link_type_pk = 1) or whose notes mention EMAC — the two sources
+	the ticket asks to compare.
+	"""
+	from sqlalchemy import text
+
+	codes = {}
+
+	def _row_for(record):
+		row = codes.get(record.pk)
+		if row is None:
+			row = {
+				"code_pk": record.pk,
+				"ascl_id": record.ascl_id,
+				"title": record.title,
+				"published": bool(record.published),
+				"archived": bool(record.archived),
+				"urls": [],
+				"cids": [],
+				"note_lines": [],
+			}
+			codes[record.pk] = row
+		return row
+
+	# Source 1: the link table (the field the ticket couldn't find in `codes`).
+	link_rows = db_session.execute(text("""
+		SELECT c.pk, c.ascl_id, c.title, c.published, c.archived,
+		       l.url, l.display_order
+		FROM link l
+		JOIN codes c ON c.pk = l.code_pk
+		WHERE l.link_type_pk = 1
+		ORDER BY c.ascl_id, l.display_order
+	""")).fetchall()
+
+	for record in link_rows:
+		row = _row_for(record)
+		row["urls"].append(record.url)
+		cid = _emac_cid(record.url)
+		if cid:
+			row["cids"].append(cid)
+
+	# Source 2: curator notes mentioning EMAC.
+	note_rows = db_session.execute(text("""
+		SELECT c.pk, c.ascl_id, c.title, c.published, c.archived, n.note
+		FROM code_note n
+		JOIN codes c ON c.pk = n.code_pk
+		WHERE n.note LIKE '%EMAC%' AND (n.hidden = 0 OR n.hidden IS NULL)
+		ORDER BY c.ascl_id
+	""")).fetchall()
+
+	for record in note_rows:
+		lines = _emac_note_lines(record.note)
+		if not lines:
+			continue  # e.g. "emacss" in a URL — not an EMAC mention
+		_row_for(record)["note_lines"].extend(lines)
+
+	# cids used by more than one code
+	cid_use = {}
+	for row in codes.values():
+		for cid in row["cids"]:
+			cid_use.setdefault(cid, set()).add(row["ascl_id"])
+	duplicate_cids = {cid: sorted(ids) for cid, ids in cid_use.items() if len(ids) > 1}
+
+	rows = []
+	for row in sorted(codes.values(), key=lambda r: r["ascl_id"]):
+		row["has_link"] = bool(row["urls"])
+		row["has_note"] = bool(row["note_lines"])
+		row["missing_cid"] = row["has_link"] and not row["cids"]
+		row["duplicate_cid"] = any(cid in duplicate_cids for cid in row["cids"])
+		row["duplicate_with"] = sorted({
+			other
+			for cid in row["cids"]
+			for other in duplicate_cids.get(cid, [])
+			if other != row["ascl_id"]
+		})
+
+		dated = [line["date"] for line in row["note_lines"] if line["date"]]
+		row["added"] = min(dated) if dated else None
+
+		flags = []
+		if row["has_link"] and row["has_note"]:
+			flags.append("both")
+		if row["has_note"] and not row["has_link"]:
+			flags.append("note-only")
+		if row["has_link"] and not row["has_note"]:
+			flags.append("link-only")
+		if row["duplicate_cid"]:
+			flags.append("duplicate-cid")
+		if row["missing_cid"]:
+			flags.append("missing-cid")
+		if not row["published"]:
+			flags.append("unpublished")
+		if row["archived"]:
+			flags.append("archived")
+		row["flags"] = flags
+		rows.append(row)
+
+	total_public = db_session.execute(text("""
+		SELECT COUNT(*) FROM codes
+		WHERE published = 1 AND archived = 0 AND ascl_id != '0000.000'
+	""")).scalar() or 0
+
+	linked_public = sum(
+		1 for r in rows
+		if r["has_link"] and r["published"] and not r["archived"]
+	)
+
+	by_year = {}
+	for row in rows:
+		if row["added"]:
+			by_year[row["added"][:4]] = by_year.get(row["added"][:4], 0) + 1
+
+	summary = {
+		"total_public_codes": total_public,
+		"codes_with_link": sum(1 for r in rows if r["has_link"]),
+		"public_codes_with_link": linked_public,
+		"coverage_pct": round(100.0 * linked_public / total_public, 1) if total_public else 0.0,
+		"total_links": sum(len(r["urls"]) for r in rows),
+		"codes_with_note": sum(1 for r in rows if r["has_note"]),
+		"duplicate_cids": duplicate_cids,
+		"by_year": sorted(by_year.items()),
+		"undated": sum(1 for r in rows if not r["added"]),
+	}
+
+	counts = {
+		"all": len(rows),
+		"both": sum(1 for r in rows if "both" in r["flags"]),
+		"note-only": sum(1 for r in rows if "note-only" in r["flags"]),
+		"link-only": sum(1 for r in rows if "link-only" in r["flags"]),
+		"duplicate-cid": sum(1 for r in rows if "duplicate-cid" in r["flags"]),
+		"missing-cid": sum(1 for r in rows if "missing-cid" in r["flags"]),
+		"not-public": sum(1 for r in rows if not r["published"] or r["archived"]),
+	}
+
+	return rows, summary, counts
+
+
+@admin_page.route("/emac", methods=["GET"])
+@_login_required
+def emac_links():
+	"""EMAC link overview: coverage stats plus a queryable per-code table.
+
+	`?format=csv` returns the same rows as a spreadsheet-ready download.
+	"""
+	db_session = _get_db_session()
+	rows, summary, counts = _emac_rows(db_session)
+
+	if request.args.get("format") == "csv":
+		import csv
+		import io
+		from flask import Response
+
+		buffer = io.StringIO()
+		writer = csv.writer(buffer)
+		writer.writerow([
+			"ascl_id", "title", "emac_url", "cid", "in_link_table",
+			"in_notes", "note_date", "published", "archived", "flags",
+		])
+		for row in rows:
+			writer.writerow([
+				row["ascl_id"],
+				row["title"],
+				"; ".join(row["urls"]),
+				"; ".join(row["cids"]),
+				"yes" if row["has_link"] else "no",
+				"yes" if row["has_note"] else "no",
+				row["added"] or "",
+				"yes" if row["published"] else "no",
+				"yes" if row["archived"] else "no",
+				" ".join(row["flags"]),
+			])
+
+		return Response(
+			buffer.getvalue(),
+			mimetype="text/csv; charset=utf-8",
+			headers={"Content-Disposition": "attachment; filename=ascl_emac_links.csv"},
+		)
+
+	return render_template(
+		"admin/emac_links.html",
+		rows=rows,
+		summary=summary,
+		counts=counts,
+		current_user=_current_user(db_session),
+	)
+
+
 @admin_page.route("/check-link", methods=["POST"])
 @_login_required
 def check_single_link():

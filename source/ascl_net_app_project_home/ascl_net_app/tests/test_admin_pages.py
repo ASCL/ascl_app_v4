@@ -25,6 +25,7 @@ PROTECTED_ROUTES = [
 	"/admin/archived",
 	"/admin/insert_code",
 	"/admin/corrections",
+	"/admin/emac",
 ]
 
 
@@ -79,3 +80,61 @@ def test_admin_typesense_status_endpoint(client, monkeypatch):
 	assert payload["healthy"] is True
 	assert payload["authenticated"] is True
 	assert payload["num_documents"] == 1234
+
+
+# ---------------------------------------------------------------------------
+# EMAC links overview
+# ---------------------------------------------------------------------------
+
+def test_admin_emac_page_renders(admin_client):
+	resp = admin_client.get("/admin/emac")
+	assert resp.status_code == 200
+	html = resp.get_data(as_text=True)
+	assert "EMAC Links" in html
+	assert "emac.gsfc.nasa.gov" in html
+
+
+def test_admin_emac_csv_export(admin_client):
+	resp = admin_client.get("/admin/emac?format=csv")
+	assert resp.status_code == 200
+	assert "text/csv" in resp.headers["Content-Type"]
+	assert "ascl_emac_links.csv" in resp.headers["Content-Disposition"]
+
+	lines = resp.get_data(as_text=True).splitlines()
+	assert lines[0].startswith("ascl_id,title,emac_url,cid,in_link_table,in_notes")
+	assert len(lines) > 1
+
+
+def test_emac_cid_parsing():
+	from ascl_net_app.controllers.admin import _emac_cid
+
+	assert _emac_cid("https://emac.gsfc.nasa.gov?cid=2503-002") == "2503-002"
+	assert _emac_cid("https://emac.gsfc.nasa.gov/?cid=2207-136") == "2207-136"
+	assert _emac_cid("https://emac.gsfc.nasa.gov/?foo=1&cid=2207-136#x") == "2207-136"
+	assert _emac_cid("https://emac.gsfc.nasa.gov/") is None
+
+
+def test_emac_note_line_parsing():
+	from ascl_net_app.controllers.admin import _emac_note_lines
+
+	lines = _emac_note_lines(
+		"20141117: Added email address\n"
+		"20250613 aa: Adding EMAC link\n"
+		"https://emac.gsfc.nasa.gov?cid=2503-002"
+	)
+	assert len(lines) == 2
+	assert lines[0]["date"] == "2025-06-13"
+	assert lines[0]["initials"] == "aa"
+	assert lines[0]["text"] == "Adding EMAC link"
+	# A bare URL line carries no date of its own.
+	assert lines[1]["date"] is None
+
+	# Initials may be separated by a slash rather than a colon.
+	slashed = _emac_note_lines("20250304 aa/EMAC")
+	assert slashed[0]["date"] == "2025-03-04"
+	assert slashed[0]["initials"] == "aa"
+
+	# "emacss" is a code name, not an EMAC mention.
+	assert _emac_note_lines(
+		"20231006 kd: Changed url to https://github.com/emacss/emacss"
+	) == []

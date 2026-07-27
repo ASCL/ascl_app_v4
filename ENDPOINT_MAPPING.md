@@ -129,6 +129,7 @@ domain/subdomain. A separate `api.ascl.net` subdomain remains an option if neede
 | — | `/admin/codes/missing-citation-method` | Codes missing citation method | [x] | v4 only |
 | — | `/admin/codes/missing-described-used` | Codes missing described/used-in | [x] | v4 only |
 | — | `/admin/codes/submitted-by-authors` | Author-submitted codes | [x] | v4 only |
+| — | `/admin/emac` | EMAC link overview + coverage stats | [x] | v4 only; `?format=csv` for export |
 
 ## Admin — Utility Pages (Require Login)
 
