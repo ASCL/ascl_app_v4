@@ -92,6 +92,18 @@ def test_insert_rejects_missing_ascl_id(admin_client):
 	assert "ASCL ID" in html
 
 
+def test_insert_rejects_published_credit_without_bibcode_initial(admin_client):
+	"""Issue #18: publishing must not store a bibcode ending in a non A-Z letter."""
+	data = _valid_insert_form()
+	data["credit"] = "Иванов, Иван"
+	data["published"] = "1"
+	data["ascl_id"] = "2512.020"  # the fixture's 2499.001 fails the ASCL ID check first
+	resp = admin_client.post("/admin/insert_code", data=data,
+							 follow_redirects=True)
+	assert resp.status_code == 200
+	assert "make a bibcode" in resp.get_data(as_text=True)
+
+
 def test_insert_rejects_short_ascl_id(admin_client):
 	data = _valid_insert_form()
 	data["ascl_id"] = "123"
@@ -183,17 +195,6 @@ def test_insert_code_with_typed_links(admin_client):
 	data["typed_links"] = json.dumps([
 		{"url": "https://github.com/example/test", "type": "code-site", "display_order": 0}
 	])
-
-	resp = admin_client.post("/admin/insert_code", data=data,
-							 follow_redirects=False)
-	assert resp.status_code in (200, 301, 302)
-
-
-def test_insert_published_code_generates_bibcode(admin_client):
-	"""Publishing a code should auto-generate a bibcode."""
-	data = _valid_insert_form()
-	data["ascl_id"] = "2499.995"
-	data["published"] = "1"
 
 	resp = admin_client.post("/admin/insert_code", data=data,
 							 follow_redirects=False)

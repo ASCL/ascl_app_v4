@@ -7,7 +7,10 @@ from functools import wraps
 
 import flask
 from flask import render_template, request, redirect, url_for, session, flash
+from markupsafe import escape
 import bcrypt
+
+from ascl_net_app.utilities.bibcode import bibcode_author_initial, make_bibcode
 
 admin_page = flask.Blueprint("admin_page", __name__, url_prefix="/admin")
 
@@ -19,6 +22,15 @@ _ASCL_ID_RE = re.compile(r"^\d{2}(0[1-9]|1[0-2])\.\d{3}$")
 def _is_valid_ascl_id(ascl_id):
 	"""True if ascl_id is the unassigned placeholder or a well-formed YYMM.NNN."""
 	return ascl_id == "0000.000" or bool(_ASCL_ID_RE.match(ascl_id or ""))
+
+
+def _bibcode_initial_error(credit, ascl_id, published):
+	"""Form error if publishing would need a bibcode the credit can't give."""
+	if published != 1 or ascl_id == "0000.000" or bibcode_author_initial(credit):
+		return None
+	return (f"Can't make a bibcode: it ends with the first letter of the first author's "
+			f"surname as A-Z (accents removed), and the credit starts with "
+			f"\u201c{escape(credit[:1])}\u201d. Correct the first author's name.")
 
 
 # ==========================================
@@ -631,6 +643,8 @@ def update_code(pk):
 			validation_error = "Credit is required."
 		elif not _is_valid_ascl_id(ascl_id):
 			validation_error = "ASCL ID must be in YYMM.NNN format (e.g., 2605.008), or 0000.000 if unassigned."
+		elif bibcode_error := _bibcode_initial_error(credit, ascl_id, int(request.form.get("published", 0))):
+			validation_error = bibcode_error
 
 		if validation_error:
 			flash(validation_error, "error")
@@ -706,7 +720,7 @@ def update_code(pk):
 				century = getattr(code, "century", "20")
 				if not century:
 					century = "20"
-				code.bibcode = f"{century}{ascl_id[:2]}ascl.soft{ascl_id[2:4]}{ascl_id[5:8]}{credit[0].upper()}"
+				code.bibcode = make_bibcode(century, ascl_id, credit)
 
 			# Update aliases
 			_update_aliases(db_session, ascldb, pk, request.form.get("aliases", ""))
@@ -818,6 +832,8 @@ def insert_code():
 			validation_error = "Credit is required."
 		elif not _is_valid_ascl_id(ascl_id):
 			validation_error = "ASCL ID must be in YYMM.NNN format (e.g., 2605.008), or 0000.000 if unassigned."
+		elif bibcode_error := _bibcode_initial_error(credit, ascl_id, int(request.form.get("published", 0))):
+			validation_error = bibcode_error
 
 		if validation_error:
 			flash(validation_error, "error")
@@ -917,7 +933,7 @@ def insert_code():
 			# Generate bibcode if publishing
 			if code.published == 1 and ascl_id != "0000.000":
 				code.century = "20"  # Default century
-				code.bibcode = f"20{ascl_id[:2]}ascl.soft{ascl_id[2:4]}{ascl_id[5:8]}{credit[0].upper()}"
+				code.bibcode = make_bibcode("20", ascl_id, credit)
 
 			db_session.add(code)
 			db_session.flush()  # Get the PK
@@ -2425,9 +2441,9 @@ def _emac_note_lines(note_text):
 def _emac_rows(db_session):
 	"""Build the per-code EMAC overview: link table rows merged with note mentions.
 
-	Returns (rows, summary). Each row covers one code that either carries an
-	EMAC link (link_type_pk = 1) or whose notes mention EMAC — the two sources
-	the ticket asks to compare.
+	Returns (rows, summary). Each row covers one code that either carries a
+	link of type 'emac' or whose notes mention EMAC — the two sources the
+	ticket asks to compare.
 	"""
 	from sqlalchemy import text
 
