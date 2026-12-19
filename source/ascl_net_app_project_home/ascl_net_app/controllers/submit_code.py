@@ -2,6 +2,8 @@
 
 import flask
 import json
+import re
+from markupsafe import escape
 from flask import render_template, request, redirect, session, jsonify
 from datetime import datetime
 from sqlalchemy import text
@@ -10,6 +12,44 @@ submit_code_page = flask.Blueprint("submit_code_page", __name__)
 
 # Bot challenge answer (case-insensitive, spaces stripped)
 CHALLENGE_ANSWER = "physicsisphun"
+
+ORCID_FORMAT = re.compile(r'^\d{4}-\d{4}-\d{4}-\d{3}[\dX]$')
+
+
+def is_valid_orcid(orcid):
+	"""True if `orcid` is a well-formed ORCID iD with a correct check digit.
+
+	The last character is an ISO 7064 MOD 11-2 checksum over the other 15
+	digits ('X' stands for 10), so a mistyped digit fails here.
+	See https://support.orcid.org/hc/en-us/articles/360006897674
+	"""
+	if not ORCID_FORMAT.match(orcid):
+		return False
+	digits = orcid.replace('-', '')
+	total = 0
+	for d in digits[:-1]:
+		total = (total + int(d)) * 2
+	check = (12 - total % 11) % 11
+	return digits[-1] == ('X' if check == 10 else str(check))
+
+
+def _invalid_orcid_errors(authors_json):
+	"""Error messages for authors whose ORCID iD is not valid."""
+	try:
+		authors = json.loads(authors_json) if authors_json else []
+	except json.JSONDecodeError:
+		return []  # semicolon fallback in _add_authors_for_code carries no ORCIDs
+	if not isinstance(authors, list):
+		return []
+	errors = []
+	for author in authors:
+		orcid = (author.get("orcid") or "").strip()
+		if orcid and not is_valid_orcid(orcid):
+			errors.append(
+				f'The ORCID iD "{escape(orcid)}" for {escape(author.get("name", ""))} is not valid. '
+				'An ORCID iD looks like 0000-0002-1825-0097.'
+			)
+	return errors
 
 
 def _normalize_name(name_input):
@@ -233,12 +273,10 @@ def public_bibcode_authors(bibcode):
 @submit_code_page.route("/api/orcid_lookup/<path:orcid_id>", methods=["GET"])
 def public_orcid_lookup(orcid_id):
 	"""Fetch name from ORCID public API. No authentication required."""
-	import re
 	import requests as http_requests
 
-	# Validate ORCID format: 0000-0000-0000-000X
-	if not re.match(r'^\d{4}-\d{4}-\d{4}-\d{3}[\dX]$', orcid_id):
-		return jsonify({"error": "Invalid ORCID iD format (expected 0000-0000-0000-000X)"}), 400
+	if not is_valid_orcid(orcid_id):
+		return jsonify({"error": "Invalid ORCID iD (expected 0000-0000-0000-000X with a correct check digit)"}), 400
 
 	try:
 		response = http_requests.get(
@@ -325,8 +363,11 @@ def submit_code():
 			errors.append("Title is required.")
 		if not form_data['credit']:
 			errors.append("Credit (author names) is required.")
+		errors.extend(_invalid_orcid_errors(form_data['authors_json']))
 		if not form_data['abstract']:
 			errors.append("Abstract is required.")
+		if not form_data['site_urls']:
+			errors.append("Code site URL is required.")
 
 		if not form_data['name']:
 			errors.append("Your name is required.")

@@ -225,6 +225,11 @@
 	border-color: #a6ce39;
 	outline: none;
 }
+.entry-table .orcid-input.invalid {
+	border-color: #e74c3c;
+	background: #fdedec;
+	color: #922b21;
+}
 .entry-table .remove-btn {
 	padding: 3px 8px;
 	cursor: pointer;
@@ -498,7 +503,7 @@
 				<h3>Links &amp; Citation</h3>
 
 				<div class="field-group">
-					<label>Code Site URL(s)</label>
+					<label>Code Site URL(s) <span class="field-badge req">required</span></label>
 					<div class="entry-manager">
 						<table class="entry-table" id="code-site-table">
 							<thead><tr><th>URL</th><th></th></tr></thead>
@@ -649,10 +654,18 @@ function renderAuthorTable() {
 		// ORCID cell
 		var cellOrcid = row.insertCell(2);
 		cellOrcid.className = 'orcid-cell';
-		if (author.orcid) {
+		if (author.orcid && isValidOrcid(author.orcid)) {
 			cellOrcid.innerHTML = '<a href="https://orcid.org/' + author.orcid + '" target="_blank" title="ORCID">' + author.orcid + '</a>';
 		} else {
-			cellOrcid.innerHTML = '<input type="text" class="orcid-input" placeholder="0000-0000-0000-000X" value="" onchange="updateOrcid(' + index + ', this.value)" onblur="updateOrcid(' + index + ', this.value)">';
+			// Empty, or an invalid iD kept as typed so the submitter can correct it.
+			var orcidInput = document.createElement('input');
+			orcidInput.type = 'text';
+			orcidInput.className = 'orcid-input';
+			orcidInput.placeholder = '0000-0000-0000-000X';
+			orcidInput.value = author.orcid || '';
+			orcidInput.addEventListener('change', function() { updateOrcid(index, this); });
+			cellOrcid.appendChild(orcidInput);
+			showOrcidValidity(orcidInput);
 		}
 
 		// Edit / Remove cell
@@ -839,18 +852,45 @@ function removeAuthor(index) {
 	renderAuthorTable();
 }
 
-function updateOrcid(index, value) {
-	value = value.trim();
-	if (value && !/^\d{4}-\d{4}-\d{4}-\d{3}[\dX]$/.test(value)) {
-		return; // Invalid format, ignore
+// Same check as is_valid_orcid() in controllers/submit_code.py: the format,
+// then the ISO 7064 MOD 11-2 check digit ('X' = 10).
+function isValidOrcid(orcid) {
+	if (!/^\d{4}-\d{4}-\d{4}-\d{3}[\dX]$/.test(orcid)) return false;
+	var digits = orcid.replace(/-/g, '');
+	var total = 0;
+	for (var i = 0; i < 15; i++) {
+		total = (total + parseInt(digits[i], 10)) * 2;
 	}
+	var check = (12 - total % 11) % 11;
+	return digits[15] === (check === 10 ? 'X' : String(check));
+}
+
+// Accept a pasted orcid.org URL and a lowercase x.
+function cleanOrcid(value) {
+	return value.trim().replace(/^(https?:\/\/)?(www\.)?orcid\.org\//i, '').toUpperCase();
+}
+
+function showOrcidValidity(input) {
+	var invalid = input.value.trim() !== '' && !isValidOrcid(input.value.trim());
+	input.classList.toggle('invalid', invalid);
+	input.title = invalid ? 'Not a valid ORCID iD. Check for a mistyped digit; the format is 0000-0000-0000-000X.' : '';
+}
+
+// The value is stored even when invalid, so it is never lost: the box stays
+// marked and the form refuses to submit until it is corrected or cleared.
+function updateOrcid(index, input) {
+	var value = cleanOrcid(input.value);
+	input.value = value;
 	authors[index].orcid = value;
-	if (value) {
-		authors[index].orcid_provenance = 'user-submitted';
-	} else {
-		authors[index].orcid_provenance = '';
-	}
+	authors[index].orcid_provenance = value ? 'user-submitted' : '';
+	showOrcidValidity(input);
 	syncAuthorHiddenFields();
+}
+
+function firstInvalidOrcidInput() {
+	return Array.from(document.querySelectorAll('#credit-table .orcid-input')).find(function(input) {
+		return input.value.trim() !== '' && !isValidOrcid(cleanOrcid(input.value));
+	});
 }
 
 function importFromBibcode() {
@@ -1044,6 +1084,50 @@ document.addEventListener('DOMContentLoaded', function() {
 		}
 		renderLinkTable(type);
 	});
+
+	document.getElementById('submit-code-form').addEventListener('submit', checkBeforeSubmit);
 });
+
+// Stops the submission when something typed would be lost or a required
+// entry is missing, and points at the field. The server checks the same
+// required fields; this only saves a round trip and keeps typed text.
+function checkBeforeSubmit(event) {
+	function stop(statusId, message, focusEl) {
+		event.preventDefault();
+		var status = document.getElementById(statusId);
+		status.textContent = message;
+		status.className = 'entry-status invalid';
+		focusEl.scrollIntoView({block: 'center'});
+		focusEl.focus();
+	}
+
+	// A URL typed but not yet added with the Add button: add it now.
+	['code-site', 'described-in', 'used-in'].forEach(function(type) {
+		if (document.getElementById(type + '-input').value.trim()) addLink(type);
+	});
+	// addLink leaves the text in place when it rejects it.
+	var rejected = ['code-site', 'described-in', 'used-in'].find(function(type) {
+		return document.getElementById(type + '-input').value.trim();
+	});
+	if (rejected) {
+		var rejectedInput = document.getElementById(rejected + '-input');
+		event.preventDefault();
+		rejectedInput.scrollIntoView({block: 'center'});
+		rejectedInput.focus();
+		return;
+	}
+
+	var creditInput = document.getElementById('credit-input');
+	if (creditInput.value.trim()) {
+		return stop('credit-status', 'Click Add to add this name, or clear the box.', creditInput);
+	}
+	var badOrcid = firstInvalidOrcidInput();
+	if (badOrcid) {
+		return stop('credit-status', 'An ORCID iD is not valid; correct it or clear the box.', badOrcid);
+	}
+	if (linkData['code-site'].length === 0) {
+		return stop('code-site-status', 'A code site URL is required.', document.getElementById('code-site-input'));
+	}
+}
 </script>
 {% endblock %}
