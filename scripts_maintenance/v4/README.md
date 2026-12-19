@@ -21,7 +21,24 @@ ascl linkcheck -q                 # quiet — the mode intended for cron
 
 Implementation: `bin/ascl_link_checker.py`. It writes the `link_check` table and
 mirrors `is_working` / `last_working` back onto `link`. **It is not scheduled
-yet** — see `docs/next-steps.md`.
+yet.** The run it needs, Tue & Fri at 02:00 (owlice, #14: "2 or 3 AM on Tuesdays
+and Fridays"; 02:00 keeps it clear of the v3 checker at 03:00):
+
+```
+0 2 * * 2,5 MALLOC_ARENA_MAX=2 $SCRIPTS/cron_wrap.sh link-check-v4 $PY $SCRIPTS/../bin/ascl_link_checker.py -q --database <v4 database>
+```
+
+`MALLOC_ARENA_MAX=2` is required on cPanel, where a process is killed by its
+virtual size. Without it glibc reserves a malloc arena for each DNS-resolver
+thread, and a run peaks near 800 MB virtual for about 55 MB resident; with it,
+about 200 MB virtual. glibc reads the variable only at process start, so it
+belongs in the cron line, not the script. To re-measure, run
+`--dry-run --limit 300` (it reaches the peak in under a minute) and read
+`VmPeak` and `VmHWM` from `/proc/<pid>/status` before it exits.
+
+The checker reads the first of `[client_ascl_root]`, `[client_ascl]`, `[client]`
+in `~/.my.cnf` that exists, so on a host whose root section is stale it fails to
+connect even when `[client_ascl]` works.
 
 Leave it in `bin/`; moving it would break the `ascl` subcommand wiring. Add a
 pointer here instead when a v4 job is set up.
