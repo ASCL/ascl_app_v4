@@ -2,7 +2,7 @@
 
 import pytest
 
-from ascl_net_app.utilities.bibcode import bibcode_author_initial, make_bibcode
+from ascl_net_app.utilities.bibcode import bibcode_author_initial, bibcode_is_current, make_bibcode
 
 
 @pytest.mark.parametrize("credit, initial", [
@@ -27,3 +27,16 @@ def test_make_bibcode_uses_base_letter():
 def test_make_bibcode_refuses_credit_without_initial():
 	with pytest.raises(ValueError):
 		make_bibcode("20", "2512.020", "Иванов, Иван")
+
+
+@pytest.mark.parametrize("bibcode, ascl_id, current", [
+	# Published bibcode whose letter no longer matches the credit: keep it
+	("2025ascl.soft12020S", "2512.020", True),
+	("2025ascl.soft12020", "2512.020", False),   # v3 dropped the letter
+	("2025ascl.soft12020Š", "2512.020", False),  # v4 kept the diacritic
+	("2025ascl.soft12020S", "2512.021", False),  # ASCL ID corrected since
+	("", "2512.020", False),
+	(None, "2512.020", False),
+])
+def test_bibcode_is_current(bibcode, ascl_id, current):
+	assert bibcode_is_current(bibcode, ascl_id) is current

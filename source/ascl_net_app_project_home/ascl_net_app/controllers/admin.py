@@ -10,7 +10,7 @@ from flask import render_template, request, redirect, url_for, session, flash
 from markupsafe import escape
 import bcrypt
 
-from ascl_net_app.utilities.bibcode import bibcode_author_initial, make_bibcode
+from ascl_net_app.utilities.bibcode import bibcode_author_initial, bibcode_is_current, make_bibcode
 
 admin_page = flask.Blueprint("admin_page", __name__, url_prefix="/admin")
 
@@ -715,8 +715,8 @@ def update_code(pk):
 
 			code.time_updated = datetime.now()
 
-			# Generate bibcode if publishing
-			if new_published == 1 and ascl_id != "0000.000":
+			# Generate the bibcode if publishing and it has none it should keep
+			if new_published == 1 and ascl_id != "0000.000" and not bibcode_is_current(code.bibcode, ascl_id):
 				century = getattr(code, "century", "20")
 				if not century:
 					century = "20"

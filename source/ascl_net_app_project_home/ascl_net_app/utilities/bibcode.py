@@ -45,6 +45,18 @@ def bibcode_author_initial(credit):
 	return base if 'A' <= base <= 'Z' else None
 
 
+def bibcode_is_current(bibcode, ascl_id):
+	"""True if a stored bibcode is well formed and belongs to `ascl_id`.
+
+	Such a bibcode is kept when an entry is re-saved: ADS has published it,
+	so a later change to the credit must not change it. A missing or
+	malformed bibcode, or one left from an earlier ASCL ID, is regenerated.
+	"""
+	if not bibcode or not BIBCODE_RE.match(bibcode):
+		return False
+	return bibcode[2:4] == ascl_id[:2] and bibcode[13:18] == ascl_id[2:4] + ascl_id[5:8]
+
+
 def make_bibcode(century, ascl_id, credit):
 	"""The bibcode for a published entry.
 

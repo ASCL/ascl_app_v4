@@ -82,16 +82,6 @@ def test_insert_rejects_missing_credit(admin_client):
 	assert "Credit is required" in html
 
 
-def test_insert_rejects_missing_ascl_id(admin_client):
-	data = _valid_insert_form()
-	data["ascl_id"] = ""
-	resp = admin_client.post("/admin/insert_code", data=data,
-							 follow_redirects=True)
-	assert resp.status_code == 200
-	html = resp.get_data(as_text=True)
-	assert "ASCL ID" in html
-
-
 def test_insert_rejects_published_credit_without_bibcode_initial(admin_client):
 	"""Issue #18: publishing must not store a bibcode ending in a non A-Z letter."""
 	data = _valid_insert_form()
@@ -104,14 +94,15 @@ def test_insert_rejects_published_credit_without_bibcode_initial(admin_client):
 	assert "make a bibcode" in resp.get_data(as_text=True)
 
 
-def test_insert_rejects_short_ascl_id(admin_client):
+@pytest.mark.parametrize("ascl_id", ["", "123", "2513.001"])  # missing, short, month 13
+def test_insert_rejects_invalid_ascl_id(admin_client, ascl_id):
 	data = _valid_insert_form()
-	data["ascl_id"] = "123"
+	data["ascl_id"] = ascl_id
 	resp = admin_client.post("/admin/insert_code", data=data,
 							 follow_redirects=True)
 	assert resp.status_code == 200
 	html = resp.get_data(as_text=True)
-	assert "ASCL ID must be 8 characters" in html
+	assert "ASCL ID must be in YYMM.NNN format" in html
 
 
 # ===========================================================================
