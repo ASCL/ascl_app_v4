@@ -4,6 +4,25 @@
 
 {% block extra_css %}
 <style>
+/* Sticky title bar (the Submit button is at the end of the form) */
+.submit-sticky-bar {
+	background: #262255;
+	padding: 10px 20px;
+	margin: 0 0 24px 0;
+	position: sticky;
+	top: 0;
+	z-index: 100;
+	box-shadow: 0 2px 8px rgba(0,0,0,0.15);
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+}
+.submit-sticky-bar .bar-title {
+	color: rgba(255,255,255,0.7);
+	font-size: 16px;
+	font-family: 'Merriweather Sans', sans-serif;
+}
+
 /* Submit button, at the end of the form where the user finishes */
 .submit-actions {
 	max-width: 800px;
@@ -431,6 +450,10 @@
 
 		{% if not hide_form %}
 			<p>The ASCL gladly accepts submitted codes meeting our criteria. Your code will show up immediately for public viewing but will be subject to moderation. Code entries are examined by an editor for completion and suitability and may be edited; entries meeting our criteria will be assigned an ASCL ID and indexed by ADS.</p>
+
+			<div class="submit-sticky-bar">
+				<span class="bar-title">Submit a New Code Entry</span>
+			</div>
 
 			<form action="/code/submit" method="post" accept-charset="utf-8" id="submit-code-form">
 
