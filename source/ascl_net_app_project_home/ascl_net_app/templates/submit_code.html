@@ -170,6 +170,37 @@
 .entry-table td a {
 	color: #352bb3;
 }
+.entry-table td.action-cell {
+	width: auto;
+	white-space: nowrap;
+}
+.entry-table .drag-col,
+.entry-table .drag-handle {
+	width: 24px;
+	padding: 5px 4px;
+	text-align: center;
+}
+.entry-table .drag-handle {
+	color: #999;
+	cursor: grab;
+	user-select: none;
+}
+.entry-table .drag-handle:hover {
+	color: #666;
+}
+.entry-table .drag-handle:active {
+	cursor: grabbing;
+}
+.entry-table tr.dragging td {
+	opacity: 0.5;
+	background: #eef0f5;
+}
+.entry-table .name-edit-input {
+	width: 100%;
+	box-sizing: border-box;
+	padding: 2px 5px;
+	font-size: 13px;
+}
 .entry-table .orcid-cell {
 	font-size: 12px;
 	color: #777;
@@ -432,7 +463,7 @@
 					<div class="field-help" style="margin-bottom:6px">Names are auto-normalized to "Surname, Firstname I." format.<br>You can type one name at a time, paste multiple names separated by semicolons, or import from SciX (ADS).</div>
 					<div class="entry-manager" id="credit-manager">
 						<table class="entry-table" id="credit-table">
-							<thead><tr><th>Name</th><th>ORCID ID</th><th></th></tr></thead>
+							<thead><tr><th class="drag-col"></th><th>Name</th><th>ORCID ID</th><th></th></tr></thead>
 							<tbody></tbody>
 						</table>
 						<div class="entry-input-row">
@@ -596,13 +627,27 @@ function renderAuthorTable() {
 
 	authors.forEach(function(author, index) {
 		var row = tbody.insertRow();
+		row.dataset.index = index;
+		row.addEventListener('dragstart', handleAuthorDragStart);
+		row.addEventListener('dragover', handleAuthorDragOver);
+		row.addEventListener('drop', handleAuthorDrop);
+		row.addEventListener('dragend', handleAuthorDragEnd);
+
+		// Drag handle: the row is draggable only while the handle is held,
+		// so selecting text in the ORCID box never starts a row drag.
+		var cellDrag = row.insertCell(0);
+		cellDrag.className = 'drag-handle';
+		cellDrag.title = 'Drag to reorder';
+		cellDrag.innerHTML = '&#9776;';
+		cellDrag.addEventListener('mousedown', function() { row.draggable = true; });
+		cellDrag.addEventListener('mouseup', function() { row.draggable = false; });
 
 		// Name cell
-		var cellName = row.insertCell(0);
+		var cellName = row.insertCell(1);
 		cellName.textContent = author.name;
 
 		// ORCID cell
-		var cellOrcid = row.insertCell(1);
+		var cellOrcid = row.insertCell(2);
 		cellOrcid.className = 'orcid-cell';
 		if (author.orcid) {
 			cellOrcid.innerHTML = '<a href="https://orcid.org/' + author.orcid + '" target="_blank" title="ORCID">' + author.orcid + '</a>';
@@ -610,12 +655,127 @@ function renderAuthorTable() {
 			cellOrcid.innerHTML = '<input type="text" class="orcid-input" placeholder="0000-0000-0000-000X" value="" onchange="updateOrcid(' + index + ', this.value)" onblur="updateOrcid(' + index + ', this.value)">';
 		}
 
-		// Remove cell
-		var cellAction = row.insertCell(2);
-		cellAction.innerHTML = '<button type="button" class="remove-btn" onclick="removeAuthor(' + index + ')">Remove</button>';
+		// Edit / Remove cell
+		var cellAction = row.insertCell(3);
+		cellAction.className = 'action-cell';
+		cellAction.innerHTML = '<button type="button" class="remove-btn" onclick="editAuthor(' + index + ')">Edit</button> ' +
+			'<button type="button" class="remove-btn" onclick="removeAuthor(' + index + ')">Remove</button>';
 	});
 
 	syncAuthorHiddenFields();
+}
+
+// Drag-and-drop reordering of the author table
+var draggedAuthorRow = null;
+
+// Pressing the handle and releasing elsewhere without dragging leaves the
+// row draggable; clear it so the ORCID box stays selectable.
+document.addEventListener('mouseup', function() {
+	if (draggedAuthorRow) return;
+	Array.from(document.getElementById('credit-table').tBodies[0].rows).forEach(function(row) {
+		row.draggable = false;
+	});
+});
+
+function handleAuthorDragStart(e) {
+	draggedAuthorRow = this;
+	this.classList.add('dragging');
+	e.dataTransfer.effectAllowed = 'move';
+	e.dataTransfer.setData('text/plain', this.dataset.index);
+}
+
+function handleAuthorDragOver(e) {
+	if (!draggedAuthorRow) return;
+	e.preventDefault();
+	e.dataTransfer.dropEffect = 'move';
+	var targetRow = e.target.closest('tr');
+	if (!targetRow || targetRow === draggedAuthorRow || targetRow.parentNode !== draggedAuthorRow.parentNode) return;
+	var rows = Array.from(targetRow.parentNode.rows);
+	if (rows.indexOf(draggedAuthorRow) < rows.indexOf(targetRow)) {
+		targetRow.parentNode.insertBefore(draggedAuthorRow, targetRow.nextSibling);
+	} else {
+		targetRow.parentNode.insertBefore(draggedAuthorRow, targetRow);
+	}
+}
+
+function handleAuthorDrop(e) {
+	e.preventDefault();
+	if (!draggedAuthorRow) return;
+	var rows = Array.from(draggedAuthorRow.parentNode.rows);
+	authors = rows.map(function(row) { return authors[parseInt(row.dataset.index, 10)]; });
+	renderAuthorTable();
+}
+
+function handleAuthorDragEnd() {
+	this.classList.remove('dragging');
+	this.draggable = false;
+	draggedAuthorRow = null;
+	// A drop outside the table leaves the rows moved but the array not;
+	// re-render so the table always shows the actual order.
+	renderAuthorTable();
+}
+
+function editAuthor(index) {
+	var row = document.getElementById('credit-table').tBodies[0].rows[index];
+	var cellName = row.cells[1];
+	var cellAction = row.cells[3];
+
+	cellName.textContent = '';
+	var input = document.createElement('input');
+	input.type = 'text';
+	input.className = 'name-edit-input';
+	input.value = authors[index].name;
+	cellName.appendChild(input);
+
+	cellAction.textContent = '';
+	var saveBtn = document.createElement('button');
+	saveBtn.type = 'button';
+	saveBtn.className = 'remove-btn';
+	saveBtn.textContent = 'Save';
+	var cancelBtn = document.createElement('button');
+	cancelBtn.type = 'button';
+	cancelBtn.className = 'remove-btn';
+	cancelBtn.textContent = 'Cancel';
+	cancelBtn.onclick = renderAuthorTable;
+
+	saveBtn.onclick = function() {
+		var raw = input.value.trim();
+		if (!raw || raw === authors[index].name) {
+			renderAuthorTable();
+			return;
+		}
+		input.disabled = saveBtn.disabled = cancelBtn.disabled = true;
+		saveBtn.textContent = '...';
+		normalizeName(raw).then(function(normalized) {
+			var duplicate = authors.some(function(a, i) { return i !== index && a.name === normalized; });
+			if (duplicate) {
+				input.disabled = saveBtn.disabled = cancelBtn.disabled = false;
+				saveBtn.textContent = 'Save';
+				document.getElementById('credit-status').textContent = normalized + ' is already in the list.';
+				input.focus();
+				return;
+			}
+			document.getElementById('credit-status').textContent = '';
+			authors[index].name = normalized;
+			renderAuthorTable();
+		});
+	};
+
+	input.addEventListener('keydown', function(event) {
+		if (event.key === 'Enter') {
+			event.preventDefault();
+			saveBtn.click();
+		} else if (event.key === 'Escape') {
+			event.preventDefault();
+			renderAuthorTable();
+		}
+	});
+
+	cellAction.appendChild(saveBtn);
+	cellAction.appendChild(document.createTextNode(' '));
+	cellAction.appendChild(cancelBtn);
+	input.focus();
+	input.select();
 }
 
 function syncAuthorHiddenFields() {
@@ -636,40 +796,35 @@ function normalizeAndAdd(nameStr) {
 	btn.disabled = true;
 	btn.textContent = '...';
 
-	var pending = names.length;
-	var done = 0;
-
-	names.forEach(function(name) {
-		fetch('/api/normalize_name', {
-			method: 'POST',
-			headers: {'Content-Type': 'application/json'},
-			body: JSON.stringify({name: name})
-		})
-		.then(function(r) { return r.json(); })
-		.then(function(data) {
-			var normalized = data.normalized || name;
+	// The requests run in parallel and finish in any order; Promise.all
+	// returns the results in the order the names were typed.
+	Promise.all(names.map(normalizeName)).then(function(normalizedNames) {
+		normalizedNames.forEach(function(normalized) {
 			// Skip duplicates
 			if (!authors.some(function(a) { return a.name === normalized; })) {
 				authors.push({name: normalized, orcid: '', orcid_provenance: ''});
 			}
-		})
-		.catch(function() {
-			if (!authors.some(function(a) { return a.name === name; })) {
-				authors.push({name: name, orcid: '', orcid_provenance: ''});
-			}
-		})
-		.finally(function() {
-			done++;
-			if (done >= pending) {
-				renderAuthorTable();
-				input.disabled = false;
-				btn.disabled = false;
-				btn.textContent = 'Add';
-				input.value = '';
-				input.focus();
-			}
 		});
+		renderAuthorTable();
+		input.value = '';
+	}).finally(function() {
+		input.disabled = false;
+		btn.disabled = false;
+		btn.textContent = 'Add';
+		input.focus();
 	});
+}
+
+// Resolves to the normalized name, or the name as typed if the request fails.
+function normalizeName(name) {
+	return fetch('/api/normalize_name', {
+		method: 'POST',
+		headers: {'Content-Type': 'application/json'},
+		body: JSON.stringify({name: name})
+	})
+	.then(function(r) { return r.json(); })
+	.then(function(data) { return data.normalized || name; })
+	.catch(function() { return name; });
 }
 
 function addAuthor() {
