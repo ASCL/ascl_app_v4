@@ -155,7 +155,9 @@
 	background: #fff;
 	padding: 6px 0 2px;
 	border-bottom: 1px solid transparent;
-	transition: border-color 0.2s, box-shadow 0.2s, padding 0.25s;
+	/* No transitions on anything that changes height: the spacer below
+	   must match the collapsed height in the same frame (see script). */
+	transition: border-color 0.2s, box-shadow 0.2s;
 }
 .browse-controls.stuck {
 	border-bottom-color: #ddd;
@@ -240,9 +242,7 @@
 	margin-right: 0;
 }
 .browse-controls.stuck .switches .col > div:first-child {
-	max-height: 0;
-	opacity: 0;
-	overflow: hidden;
+	display: none;
 }
 .browse-controls.stuck .switches .mini { margin-left: 0; }
 
@@ -297,10 +297,42 @@
 	var sentinel = document.createElement('div');
 	sentinel.style.height = '1px';
 	el.parentNode.insertBefore(sentinel, el);
+
+	// A sticky element keeps its height in the flow, so collapsing it when
+	// stuck pulls the list up; scroll anchoring then scrolls the page back
+	// up by the same amount, the sentinel reappears, the bar un-sticks, and
+	// a slow scroll can never get past the threshold. The spacer takes up
+	// the height the bar lost, so the flow is identical in both states.
+	var spacer = document.createElement('div');
+	el.parentNode.insertBefore(spacer, el.nextSibling);
+	var expandedHeight = 0;
+
+	function fitSpacer() {
+		var lost = expandedHeight - el.getBoundingClientRect().height;
+		spacer.style.height = (lost > 0 ? lost : 0) + 'px';
+	}
+
 	var observer = new IntersectionObserver(function(entries) {
-		el.classList.toggle('stuck', !entries[0].isIntersecting);
+		var stuck = !entries[0].isIntersecting;
+		if (stuck === el.classList.contains('stuck')) return;
+		if (stuck) {
+			expandedHeight = el.getBoundingClientRect().height;
+			el.classList.add('stuck');
+			fitSpacer();
+		} else {
+			el.classList.remove('stuck');
+			spacer.style.height = '0px';
+		}
 	}, { threshold: 0 });
 	observer.observe(sentinel);
+
+	// Keep the spacer exact if the collapsed bar changes size while stuck
+	// (web fonts loading, window resize re-wrapping the buttons).
+	if (window.ResizeObserver) {
+		new ResizeObserver(function() {
+			if (el.classList.contains('stuck')) fitSpacer();
+		}).observe(el);
+	}
 })();
 </script>
 {% endblock %}
