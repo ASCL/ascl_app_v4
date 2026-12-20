@@ -26,8 +26,14 @@ except ImportError:
 try:
     import MySQLdb
 except ImportError:
-    print("ERROR: MySQLdb module not found. Install with: pip install mysqlclient")
-    sys.exit(1)
+    # PyMySQL stands in for mysqlclient where it can't be built (cPanel).
+    try:
+        import pymysql
+    except ImportError:
+        print("ERROR: neither MySQLdb nor pymysql found. Install with: pip install mysqlclient (or pymysql)")
+        sys.exit(1)
+    pymysql.install_as_MySQLdb()
+    import MySQLdb
 
 
 def get_mysql_connection(database):

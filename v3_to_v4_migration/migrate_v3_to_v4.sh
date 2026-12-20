@@ -43,6 +43,9 @@ set -e  # Exit on error
 # -----------------------------------------------------------------------------
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DEFAULT_TARGET_DB="ascl_db_v4"
+# Interpreter for the Python steps; it needs phpserialize, nameparser, pytest
+# and mysqlclient or pymysql. Override with PYTHON=/path/to/python.
+PY="${PYTHON:-python3}"
 
 # Colors for output
 RED='\033[0;31m'
@@ -193,7 +196,9 @@ trap "rm -f '$TMP_CREDS'" EXIT
 print_success "Temporary credentials file created"
 
 # MySQL connection options
-MYSQL_OPTS="--defaults-file=$TMP_CREDS --protocol=TCP --host=127.0.0.1 --port=3307"
+# Defaults suit the Docker dev database; override for another server, e.g.
+# MYSQL_PORT=3306 on the cPanel host.
+MYSQL_OPTS="--defaults-file=$TMP_CREDS --protocol=TCP --host=${MYSQL_HOST:-127.0.0.1} --port=${MYSQL_PORT:-3307}"
 
 # Drop and recreate database
 print_step "2/22" "Dropping and recreating database '$TARGET_DB'..."
@@ -272,7 +277,7 @@ fi
 print_step "9/22" "Migrating PHP-serialized fields to link table..."
 MIGRATE_SCRIPT="$SCRIPT_DIR/migrate_serialized_to_links.py"
 if [[ -f "$MIGRATE_SCRIPT" ]]; then
-    python3 "$MIGRATE_SCRIPT" "$TARGET_DB"
+    "$PY" "$MIGRATE_SCRIPT" "$TARGET_DB"
     print_success "PHP-serialized fields migrated"
 else
     print_warning "Migration script not found: $MIGRATE_SCRIPT"
@@ -292,7 +297,7 @@ fi
 print_step "11/22" "Migrating codes.credit to author table..."
 AUTHOR_MIGRATE_SCRIPT="$SCRIPT_DIR/migrate_credit_to_authors.py"
 if [[ -f "$AUTHOR_MIGRATE_SCRIPT" ]]; then
-    python3 "$AUTHOR_MIGRATE_SCRIPT" "$TARGET_DB"
+    "$PY" "$AUTHOR_MIGRATE_SCRIPT" "$TARGET_DB"
     print_success "Credit field migrated to authors"
 else
     print_warning "Migration script not found: $AUTHOR_MIGRATE_SCRIPT"
@@ -305,7 +310,7 @@ if [[ ! -f "$BIBCODE_FIX_SCRIPT" ]]; then
     print_error "Migration script not found: $BIBCODE_FIX_SCRIPT"
     exit 1
 fi
-python3 "$BIBCODE_FIX_SCRIPT" "$TARGET_DB"
+"$PY" "$BIBCODE_FIX_SCRIPT" "$TARGET_DB"
 print_success "Bibcode initials repaired"
 
 # Drop PHP-serialized columns from codes table (data now in link table)
@@ -399,7 +404,7 @@ if [[ -f "$TEST_FILE" ]]; then
 
     echo ""
     cd "$APP_DIR"
-    if python3 -m pytest "$TEST_FILE" -v --tb=short 2>&1; then
+    if "$PY" -m pytest "$TEST_FILE" -v --tb=short 2>&1; then
         print_success "All validation tests passed!"
     else
         echo ""
