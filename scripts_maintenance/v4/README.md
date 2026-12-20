@@ -4,9 +4,11 @@
 > Nothing in this directory may read or write `ascl_db` (v3). See `../README.md`
 > for why the two are not interchangeable.
 
-This directory is currently empty of scripts. It exists so that v4 maintenance
-jobs have an unambiguous home and are never confused with their v3 counterparts
-in `../v3/`.
+v4 maintenance jobs live here so they are never confused with their v3
+counterparts in `../v3/`. Scripts:
+
+- `refresh_dev_db.sh` — refreshes dev.ascl.net's `devascl_db_v4` from
+  production; run by hand in the devascl account (`AI/dev_db_refresh.md`).
 
 ## Existing v4 maintenance code lives in `bin/`
 
@@ -20,13 +22,15 @@ ascl linkcheck -q                 # quiet — the mode intended for cron
 ```
 
 Implementation: `bin/ascl_link_checker.py`. It writes the `link_check` table and
-mirrors `is_working` / `last_working` back onto `link`. **It is not scheduled
-yet.** The run it needs, Tue & Fri at 02:00 (owlice, #14: "2 or 3 AM on Tuesdays
-and Fridays"; 02:00 keeps it clear of the v3 checker at 03:00):
+mirrors `is_working` / `last_working` back onto `link`. It runs Tue & Fri at
+02:00 (owlice, #14: "2 or 3 AM on Tuesdays and Fridays"; 02:00 keeps it clear of
+the v3 checker at 03:00). On dev.ascl.net the devascl crontab has:
 
 ```
-0 2 * * 2,5 MALLOC_ARENA_MAX=2 $SCRIPTS/cron_wrap.sh link-check-v4 $PY $SCRIPTS/../bin/ascl_link_checker.py -q --database <v4 database>
+0 2 * * 2,5 MALLOC_ARENA_MAX=2 $PYTHON $APP/bin/ascl_link_checker.py devascl_db_v4 --concurrency 20 -q
 ```
+
+It is not scheduled for production v4 yet.
 
 `MALLOC_ARENA_MAX=2` is required on cPanel, where a process is killed by its
 virtual size. Without it glibc reserves a malloc arena for each DNS-resolver
