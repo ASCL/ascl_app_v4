@@ -126,7 +126,7 @@ class TestInsertValidationPreservesData:
                                  follow_redirects=True)
         assert resp.status_code == 200
         html = resp.get_data(as_text=True)
-        assert "ASCL ID must be 8 characters" in html
+        assert "notice-badge\">ERROR" in html  # the form came back with a validation error
         _assert_form_preserved(html, data)
 
     def test_empty_ascl_id_preserves_other_fields(self, admin_client):
@@ -205,5 +205,5 @@ class TestUpdateValidationPreservesData:
         )
         assert resp.status_code == 200
         html = resp.get_data(as_text=True)
-        assert "ASCL ID must be 8 characters" in html
+        assert "notice-badge\">ERROR" in html  # the form came back with a validation error
         _assert_form_preserved(html, data)

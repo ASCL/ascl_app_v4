@@ -199,12 +199,17 @@ def test_author_query_variants_include_initial_form():
 
 
 def test_author_name_matches_avoids_surname_only_false_positive():
-	from ascl_net_app.controllers.search import _author_name_matches
-	assert _author_name_matches("Baker, Tessa", "Baker, Tessa")
-	assert _author_name_matches("Baker, T.", "Baker, Tessa")
-	assert not _author_name_matches("Baker, Fergus", "Baker, Tessa")
-	assert not _author_name_matches("Baker, Tessa", "Baker, Paul T")
-	assert _author_name_matches("Baker, Paul T.", "Baker, Paul T")
+	from types import SimpleNamespace
+	from ascl_core.database.ascldb.ASCLModelClasses import ASCLCode
+
+	def matches(credit, term):
+		return ASCLCode.matches_author_query(SimpleNamespace(credit=credit, authors=[]), term)
+
+	assert matches("Baker, Tessa", "Baker, Tessa")
+	assert matches("Baker, T.", "Baker, Tessa")
+	assert not matches("Baker, Fergus", "Baker, Tessa")
+	assert not matches("Baker, Tessa", "Baker, Paul T")
+	assert matches("Baker, Paul T.", "Baker, Paul T")
 
 
 def test_author_suggest_uses_typesense(client, monkeypatch):
