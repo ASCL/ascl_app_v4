@@ -4,7 +4,7 @@ This repo rebuilds the **ascl.net** (Astrophysics Source Code Library) website i
 
 ## What runs where
 
-- **Front end**: this Flask app, against the v4 normalized MySQL schema (`ascl_db_v4` in production, `devascl_db_v4` on dev.ascl.net). The legacy PHP/CodeIgniter front end is served at `/v3/`.
+- **Front end**: this Flask app, against the v4 normalized MySQL schema (`ascl_db_v4` in production, `devascl_db_v4` on dev.ascl.net). Production also serves the legacy v3 PHP/CodeIgniter site at `/v3/`, indefinitely.
 - **WordPress is the active CMS, not legacy.** About/Submissions/Resources/Explain pages and news are authored in WordPress; Flask reads its database read-only (`WP_DB_*` config keys; `ascl_wordpress` in production, `devascl_wordpress` on dev) and renders them. WordPress lives under the `/wordpress/` path.
 - **Production host**: ascl.net and dev.ascl.net are two cPanel accounts (`ascl`, `devascl`) on one host, each running the app under Phusion Passenger. `source/ascl_net_app_project_home/deployments/passenger/passenger_wsgi.py` picks `ascl_net.cfg` or `devascl_net.cfg` by account name and reads secrets from `secrets.cfg` in the app directory.
 - **VPS target** (Nginx + Uvicorn + systemd) is also supported; artifacts are in `source/ascl_net_app_project_home/deployments/` (see its `README.md`).
