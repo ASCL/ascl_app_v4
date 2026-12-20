@@ -98,6 +98,11 @@ deploy_app = "~/ascl.net"
 # On cPanel you run as yourself, leave empty
 run_as_user = ""
 
+# The app's virtualenv interpreter (the PassengerPython in .htaccess);
+# dependencies are installed with it.
+# python = "~/virtualenv/ascl_app_v4/3.13/bin/python"
+
+
 # SSH access for remote deploy (leave empty to deploy locally on cPanel host)
 ssh_host = ""
 # ssh_host = "ascl.net"
@@ -110,6 +115,13 @@ secrets_file = ""
 # Typesense (may be remote if cPanel can't run Typesense locally)
 typesense_url        = ""
 typesense_collection = "codes"
+
+# Library repos to install into that virtualenv on redeploy (keep these
+# last: keys after a [[cpanel.libs]] header belong to that entry):
+# [[cpanel.libs]]
+# deploy = "~/repositories/ascl_core"
+# [[cpanel.libs]]
+# deploy = "~/repositories/dm-dbcore"
 """
 
 # ---------------------------------------------------------------------------
@@ -374,10 +386,14 @@ def _install_deps(cfg, use_ssh=False):
             _run(f"{prefix} uv pip install {dst}")
         _run(f"{prefix} uv pip install -r {deploy}/requirements.txt")
     else:
+        # On cPanel a non-interactive shell's `pip` is not the app's
+        # virtualenv; `python` in the target config names its interpreter.
+        python = cfg.get("python", "")
+        pip = f"{os.path.expanduser(python)} -m pip" if python else "pip"
         for lib in libs:
             dst = os.path.expanduser(lib["deploy"])
-            _run(f"cd {dst} && pip install .")
-        _run(f"cd {deploy} && pip install -r requirements.txt")
+            _run(f"cd {dst} && {pip} install .")
+        _run(f"cd {deploy} && {pip} install -r requirements.txt")
 
 
 def _redeploy_vps(target_name, cfg, force=False):
