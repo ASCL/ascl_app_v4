@@ -11,7 +11,7 @@ This repo rebuilds the **ascl.net** (Astrophysics Source Code Library) website i
 - **Search**: Typesense, optional; controllers fall back to MySQL fulltext when it is unreachable. There is one Typesense server and every config uses the collection `codes`, but `ascl typesense` indexes from `ascl_db_v4` (via `Trillian2DBConnection`), so codes that exist only in `devascl_db_v4` are not searchable on dev.
 - **Icecave** (code archive service, `source/icecave/`, `bin/icecave_*.py`): see `ICECAVE.md`.
 
-**Refreshing the dev.ascl.net database from production** (only when asked): follow `AI/dev_db_refresh.md`. It runs on the cPanel host over a reverse SSH tunnel that the user opens per session; if the tunnel is down, give the user the directions in that file.
+**Deploying to dev.ascl.net** (only when asked): follow `AI/deploy_dev.md`. **Refreshing the dev.ascl.net database from production** (only when asked): follow `AI/dev_db_refresh.md`. It runs on the cPanel host over a reverse SSH tunnel that the user opens per session; if the tunnel is down, give the user the directions in that file.
 
 ## Code layout
 
