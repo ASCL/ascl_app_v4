@@ -4,6 +4,13 @@
 
 {% block admin_content %}
 <h2>{{ page_title }}</h2>
+{% set sort_qs = "&order=" ~ sort ~ "&dir=" ~ direction %}
+{# Link that sorts by `col`: toggles direction if already sorted by it,
+   otherwise starts with `first_dir` (titles A-Z, dates newest first). #}
+{% macro sort_link(col, label, first_dir) -%}
+{%- set next_dir = ('desc' if direction == 'asc' else 'asc') if sort == col else first_dir -%}
+<a class="sort-link{% if sort == col %} active{% endif %}" href="?page=1&per_page={{ per_page }}&order={{ col }}&dir={{ next_dir }}">{{ label }}{% if sort == col %} {{ '&#9650;'|safe if direction == 'asc' else '&#9660;'|safe }}{% endif %}</a>
+{%- endmacro %}
 
 {% if codes %}
 
@@ -11,6 +18,7 @@
 	<button class="toggle-btn active" id="btn-card-view" onclick="switchView('card')">Detail</button>
 	<button class="toggle-btn" id="btn-table-view" onclick="switchView('table')">Table</button>
 </div>
+<span class="sort-control">Sort: {{ sort_link('title', 'Title', 'asc') }} &middot; {{ sort_link('date', 'Added', 'desc') }}</span>
 
 <p class="result-count">
 	{% if total_count %}
@@ -24,7 +32,7 @@
 <div class="admin-pagination">
 	{% if total_pages and total_pages > 1 %}
 	{% if page > 1 %}
-	<a href="?page={{ page - 1 }}&per_page={{ per_page }}" class="btn btn-small">Previous</a>
+	<a href="?page={{ page - 1 }}&per_page={{ per_page }}{{ sort_qs }}" class="btn btn-small">Previous</a>
 	{% else %}
 	<span class="btn btn-small disabled">Previous</span>
 	{% endif %}
@@ -33,7 +41,7 @@
 		{% if p == page %}
 		<strong class="current-page">{{ p }}</strong>
 		{% elif p <= 3 or p > total_pages - 2 or (p >= page - 1 and p <= page + 1) %}
-		<a href="?page={{ p }}&per_page={{ per_page }}" class="btn btn-small">{{ p }}</a>
+		<a href="?page={{ p }}&per_page={{ per_page }}{{ sort_qs }}" class="btn btn-small">{{ p }}</a>
 		{% elif p == 4 and page > 5 %}
 		<span class="ellipsis">...</span>
 		{% elif p == total_pages - 2 and page < total_pages - 4 %}
@@ -42,7 +50,7 @@
 	{% endfor %}
 
 	{% if page < total_pages %}
-	<a href="?page={{ page + 1 }}&per_page={{ per_page }}" class="btn btn-small">Next</a>
+	<a href="?page={{ page + 1 }}&per_page={{ per_page }}{{ sort_qs }}" class="btn btn-small">Next</a>
 	{% else %}
 	<span class="btn btn-small disabled">Next</span>
 	{% endif %}
@@ -54,13 +62,13 @@
 			{% if pp == per_page %}
 			<strong>{{ pp }}</strong>
 			{% else %}
-			<a href="?page=1&per_page={{ pp }}">{{ pp }}</a>
+			<a href="?page=1&per_page={{ pp }}{{ sort_qs }}">{{ pp }}</a>
 			{% endif %}
 		{% endfor %}
 		{% if per_page == 0 %}
 		<strong>All</strong>
 		{% else %}
-		<a href="?page=1&per_page=0">All</a>
+		<a href="?page=1&per_page=0{{ sort_qs }}">All</a>
 		{% endif %}
 	</span>
 </div>
@@ -76,9 +84,9 @@
 		<thead>
 			<tr>
 				<th style="white-space:nowrap">Code ID</th>
-				<th>Title</th>
+				<th>{{ sort_link('title', 'Title', 'asc') }}</th>
 				<th>Authors</th>
-				<th style="white-space:nowrap">Added</th>
+				<th style="white-space:nowrap">{{ sort_link('date', 'Added', 'desc') }}</th>
 				<th>Actions</th>
 			</tr>
 		</thead>
@@ -166,6 +174,22 @@
 	background: #e8e8e8;
 }
 
+.sort-link {
+	color: inherit;
+	text-decoration: none;
+	white-space: nowrap;
+}
+.sort-link.active {
+	font-weight: bold;
+}
+.sort-control {
+	margin-left: 16px;
+	font-size: 13px;
+	color: #555;
+}
+.sort-link:hover {
+	text-decoration: underline;
+}
 .result-count {
 	color: #666;
 	margin-bottom: 1rem;
@@ -299,6 +323,8 @@ function switchView(view) {
 	var btnTable = document.getElementById('btn-table-view');
 	var btnCard = document.getElementById('btn-card-view');
 
+	// Remember the view, so sorting and paging (which reload) keep it.
+	sessionStorage.setItem('unpublishedView', view);
 	if (view === 'table') {
 		tableView.style.display = '';
 		cardView.style.display = 'none';
@@ -313,6 +339,7 @@ function switchView(view) {
 }
 
 document.addEventListener('DOMContentLoaded', function() {
+	if (sessionStorage.getItem('unpublishedView') === 'table') switchView('table');
 	// Table view filter
 	var tableFilter = document.getElementById('table-filter');
 	var tableFilterCount = document.getElementById('table-filter-count');

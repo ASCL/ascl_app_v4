@@ -138,3 +138,38 @@ def test_emac_note_line_parsing():
 	assert _emac_note_lines(
 		"20231006 kd: Changed url to https://github.com/emacss/emacss"
 	) == []
+
+
+# ---------------------------------------------------------------------------
+# Unpublished page sorting (issue #22)
+# ---------------------------------------------------------------------------
+
+def _unpublished_rows(admin_client, order, direction):
+	"""(pk, added-date) for each table row, in page order."""
+	import re
+	resp = admin_client.get(f"/admin/unpublished?per_page=0&order={order}&dir={direction}")
+	assert resp.status_code == 200
+	html = resp.get_data(as_text=True)
+	table = html[html.index('<table class="admin-table">'):html.index("</table>")]
+	return re.findall(r"<tr>\s*<td>(\d+)</td>.*?<td style=\"white-space:nowrap\">([^<]*)</td>", table, re.S)
+
+
+@pytest.mark.parametrize("order", ["date", "title"])
+def test_unpublished_sort_asc_reverses_desc(admin_client, order):
+	"""pk breaks ties in the sort direction, so asc is exactly desc reversed."""
+	desc = [pk for pk, _ in _unpublished_rows(admin_client, order, "desc")]
+	asc = [pk for pk, _ in _unpublished_rows(admin_client, order, "asc")]
+	assert len(desc) > 1
+	assert asc == desc[::-1]
+
+
+def test_unpublished_sort_by_date_orders_added_dates(admin_client):
+	dates = [d for _, d in _unpublished_rows(admin_client, "date", "desc") if d != "N/A"]
+	assert len(dates) > 1
+	assert dates == sorted(dates, reverse=True)
+
+
+@pytest.mark.parametrize("query", ["order=size", "dir=up"])
+def test_unpublished_sort_rejects_unknown_values(admin_client, query):
+	assert admin_client.get(f"/admin/unpublished?{query}").status_code == 400
+

@@ -3,6 +3,7 @@
 import hashlib
 import json
 import re
+from enum import StrEnum
 from functools import wraps
 
 import flask
@@ -13,6 +14,18 @@ import bcrypt
 from ascl_net_app.utilities.bibcode import bibcode_author_initial, bibcode_is_current, make_bibcode
 
 admin_page = flask.Blueprint("admin_page", __name__, url_prefix="/admin")
+
+
+class UnpublishedSort(StrEnum):
+	"""Columns the Unpublished page can be sorted by (?order=)."""
+	DATE = "date"    # time_added, the "Added" column
+	TITLE = "title"
+
+
+class SortDirection(StrEnum):
+	"""Sort direction (?dir=)."""
+	ASC = "asc"
+	DESC = "desc"
 
 # ASCL IDs are YYMM.NNN (e.g. 2605.008); MM must be 01-12. The placeholder
 # '0000.000' marks an unassigned (e.g. user-submitted) code.
@@ -448,6 +461,19 @@ def unpublished_codes():
 	page = int(request.args.get("page", 1))
 	per_page = int(request.args.get("per_page", 50))
 
+	try:
+		sort = UnpublishedSort(request.args.get("order", UnpublishedSort.DATE))
+		direction = SortDirection(request.args.get("dir", SortDirection.DESC))
+	except ValueError:
+		flask.abort(400, "order must be 'date' or 'title'; dir must be 'asc' or 'desc'")
+	sort_column = {
+		UnpublishedSort.DATE: ascldb.ASCLCode.time_added,
+		UnpublishedSort.TITLE: ascldb.ASCLCode.title,
+	}[sort]
+	# pk breaks ties, in the same direction, so asc is the exact reverse of desc.
+	ordering = [c.asc() if direction is SortDirection.ASC else c.desc()
+				for c in (sort_column, ascldb.ASCLCode.pk)]
+
 	load_options = [selectinload(ascldb.ASCLCode.keywords)]
 	if hasattr(ascldb.ASCLCode, "authors"):
 		load_options.append(selectinload(ascldb.ASCLCode.authors))
@@ -464,14 +490,14 @@ def unpublished_codes():
 		# Show all results
 		codes = (
 			base_query
-			.order_by(ascldb.ASCLCode.pk.desc())
+			.order_by(*ordering)
 			.all()
 		)
 		total_pages = 1
 	else:
 		codes = (
 			base_query
-			.order_by(ascldb.ASCLCode.pk.desc())
+			.order_by(*ordering)
 			.offset((page - 1) * per_page)
 			.limit(per_page)
 			.all()
@@ -488,6 +514,8 @@ def unpublished_codes():
 		per_page=per_page,
 		total_count=total_count,
 		total_pages=total_pages,
+		sort=sort,
+		direction=direction,
 	)
 
 
