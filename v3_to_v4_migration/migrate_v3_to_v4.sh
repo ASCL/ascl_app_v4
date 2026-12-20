@@ -399,8 +399,12 @@ APP_DIR="$SCRIPT_DIR/../source/ascl_net_app_project_home"
 TEST_FILE="$APP_DIR/ascl_net_app/tests/test_db_schema_v4.py"
 
 if [[ -f "$TEST_FILE" ]]; then
-    # Set environment variable so tests connect to the migrated database
+    # Point the tests at the database just migrated, through the same login,
+    # host and port the migration used.
     export ASCLDB_DATABASE="$TARGET_DB"
+    export ASCLDB_MYCNF_SECTION=client_ascl_root
+    export ASCLDB_HOST="${MYSQL_HOST:-127.0.0.1}"
+    export ASCLDB_PORT="${MYSQL_PORT:-3307}"
 
     echo ""
     cd "$APP_DIR"
@@ -408,12 +412,12 @@ if [[ -f "$TEST_FILE" ]]; then
         print_success "All validation tests passed!"
     else
         echo ""
-        print_warning "Some tests failed. Review the output above."
-        print_warning "This may indicate incomplete migration or schema differences."
+        print_error "Validation tests failed (output above); $TARGET_DB is migrated but not verified."
+        exit 1
     fi
 else
-    print_warning "Test file not found: $TEST_FILE"
-    print_warning "Skipping validation tests"
+    print_error "Test file not found: $TEST_FILE"
+    exit 1
 fi
 
 # Final summary
