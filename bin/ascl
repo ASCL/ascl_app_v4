@@ -18,8 +18,10 @@ Usage:
 """
 
 import argparse
+import fnmatch
 import os
 import pathlib
+import shutil
 import subprocess
 import sys
 import time
@@ -340,9 +342,75 @@ def _sync_app(cfg):
     if ssh_host:
         remote_prefix = f"{ssh_user}@{ssh_host}:" if ssh_user else f"{ssh_host}:"
 
-    excludes = _rsync_excludes()
     _step("Syncing application")
+    if not remote_prefix and shutil.which("rsync") is None:
+        # cPanel hosts may lack rsync; mirror in Python with the same rules.
+        _mirror_tree(APP_SRC, pathlib.Path(dst), RSYNC_EXCLUDES)
+        return
+    excludes = _rsync_excludes()
     _run(f"rsync -a --delete {excludes} {APP_SRC}/ {remote_prefix}{dst}/")
+
+
+def _excluded(rel, patterns):
+    """True if a path relative to the tree root matches an rsync exclude.
+
+    A pattern containing '/' matches the whole relative path; otherwise it
+    matches any single path component, as rsync does.
+    """
+    parts = rel.parts
+    for pat in patterns:
+        if "/" in pat:
+            if fnmatch.fnmatch(rel.as_posix(), pat):
+                return True
+        elif any(fnmatch.fnmatch(part, pat) for part in parts):
+            return True
+    return False
+
+
+def _mirror_tree(src, dst, patterns, dry_run=False):
+    """Make dst match src, like `rsync -a --delete --exclude=...`.
+
+    Copies new and changed files (by size and mtime), then deletes what src
+    no longer has. Excluded paths are neither copied nor deleted, so
+    host-only files (secrets.cfg, passenger_wsgi.py, tmp/) survive.
+    """
+    src, dst = pathlib.Path(src), pathlib.Path(dst)
+    copied = deleted = 0
+    for path in sorted(src.rglob("*")):
+        rel = path.relative_to(src)
+        if _excluded(rel, patterns):
+            continue
+        target = dst / rel
+        if path.is_dir():
+            if not dry_run:
+                target.mkdir(parents=True, exist_ok=True)
+            continue
+        st = path.stat()
+        if target.exists():
+            tst = target.stat()
+            if tst.st_size == st.st_size and int(tst.st_mtime) == int(st.st_mtime):
+                continue
+        print(f"  copy    {rel}")
+        copied += 1
+        if not dry_run:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(path, target)
+    # Deepest first, so a directory is emptied before it is removed.
+    for path in sorted(dst.rglob("*"), key=lambda p: len(p.parts), reverse=True):
+        rel = path.relative_to(dst)
+        if _excluded(rel, patterns) or (src / rel).exists():
+            continue
+        if path.is_dir() and not path.is_symlink() and any(
+                _excluded(d.relative_to(dst), patterns) for d in path.rglob("*")):
+            continue  # holds protected files; rsync keeps such a directory
+        print(f"  delete  {rel}")
+        deleted += 1
+        if not dry_run:
+            if path.is_dir() and not path.is_symlink():
+                path.rmdir()
+            else:
+                path.unlink()
+    print(f"  {copied} copied, {deleted} deleted" + (" (dry run)" if dry_run else ""))
 
 
 def _set_ownership(cfg):
