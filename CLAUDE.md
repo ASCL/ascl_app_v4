@@ -49,4 +49,4 @@ Local MySQL runs in Docker on port 3307: `Docker/README_DEV_SETUP.md`. Query it 
 
 ## Open work
 
-The punch list is `docs/next-steps.md` (security hardening: CSRF, login rate limiting, roles; verifying `/code/ads/<date>` against v3; the REST API; link-checker follow-up). Also proposed and not on that list: ADS citation sync, Zenodo integration, BibTeX/RIS/EndNote export.
+The punch list is `docs/next-steps.md` (security hardening: CSRF, login rate limiting, roles; verifying `/code/ads/<date>` against v3; the REST API; ADS citation sync for v4; link-checker follow-up).

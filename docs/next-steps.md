@@ -15,8 +15,11 @@ Active punch list. For the full v3 → v4 endpoint map see [`ENDPOINT_MAPPING.md
 - REST API as a Flask blueprint (not a separate service) — see `CLAUDE.md` architectural decision
   - `/api/search` with authentication as the first endpoint
 
+### ADS citation sync for v4
+- Port `scripts_maintenance/v3/ascl_citations.py` to the v4 schema and schedule it. It pulls citation data from NASA ADS into `citations` and `ads_entries_new`; nothing writes those tables in v4, so the dashboard's citation figures are only as fresh as the last database refresh, and production v4 would have none.
+
 ### Link checker follow-up
-- Scheduled run (cron or systemd timer) of `ascl linkcheck` in quiet mode against `ascl_db_v4`
+- Schedule the v4 checker for production v4 when it goes live; dev.ascl.net runs it from the devascl crontab, Tue & Fri 02:00 (cron line and memory setting: `scripts_maintenance/v4/README.md`)
 - Admin review UI on top of the `link_check` table (domain changes, pattern-matched notes)
 - Log rotation plan for `~/ascl_app_v4/logs/app.log` (noted in README TODO)
 
