@@ -173,3 +173,18 @@ def test_unpublished_sort_by_date_orders_added_dates(admin_client):
 def test_unpublished_sort_rejects_unknown_values(admin_client, query):
 	assert admin_client.get(f"/admin/unpublished?{query}").status_code == 400
 
+
+# ---------------------------------------------------------------------------
+# Codes Not Updated Since (issue #1): a compact list, one link per code
+# ---------------------------------------------------------------------------
+
+def test_not_updated_since_lists_one_edit_link_per_code(admin_client):
+	import re
+	html = admin_client.get("/admin/not-updated-since?date=21000101").get_data(as_text=True)
+	match_count = int(re.search(r"(\d+) of \d+ published codes", html).group(1))
+	items = re.findall(r'<li title="([^"]*)"><a href="/admin/update_code/\d+">[^<]+</a> '
+					   r'<span class="code-name">([^<]*)</span></li>', html)
+	assert match_count > 0
+	assert len(items) == match_count
+	# The name shown is the part of the title before its colon.
+	assert all(title.startswith(name) for title, name in items)
