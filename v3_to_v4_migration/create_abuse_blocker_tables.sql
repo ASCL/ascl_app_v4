@@ -10,7 +10,7 @@ CREATE TABLE IF NOT EXISTS ip_error_event (
 	PRIMARY KEY (pk),
 	KEY idx_ip_ts (ip, ts),
 	KEY idx_ts (ts)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   COMMENT='Sliding-window log of unhandled-exception events per source IP';
 
 CREATE TABLE IF NOT EXISTS ip_block (
@@ -22,5 +22,5 @@ CREATE TABLE IF NOT EXISTS ip_block (
 	PRIMARY KEY (pk),
 	UNIQUE KEY uniq_ip (ip),
 	KEY idx_blocked_until (blocked_until)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   COMMENT='Active and recent IP blocks';

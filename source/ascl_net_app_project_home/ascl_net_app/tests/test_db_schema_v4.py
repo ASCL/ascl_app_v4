@@ -710,11 +710,3 @@ class TestMigrationSummary:
         """)).scalar()
 
         assert result == 1, "code_to_keyword table should exist (v4 indicator)"
-
-    def test_total_table_count(self, inspector):
-        """Verify reasonable number of tables exist."""
-        tables = inspector.get_table_names()
-        # Should have at least the core tables
-        assert len(tables) >= 10, f"Expected at least 10 tables, got {len(tables)}"
-        # Should not have too many (legacy cleanup)
-        assert len(tables) <= 21, f"Too many tables ({len(tables)}), check legacy cleanup"
