@@ -45,9 +45,9 @@ TARGETS = ("vps", "cpanel")
 
 RSYNC_EXCLUDES = [
     "venv", ".venv", "__pycache__", "*.pyc", ".git",
-    "logs/*.log", "*.egg-info", ".uv", ".claude",
+    "logs/*", "*.egg-info", ".uv", ".claude",
     # Host-specific files that live only in the deploy directory
-    "passenger_wsgi.py", "secrets.cfg", "tmp",
+    "passenger_wsgi.py", "secrets.cfg", "tmp", "debug_startup.log",
 ]
 
 DEFAULT_CONFIG = """\
