@@ -14,6 +14,8 @@ This project recreates the **ascl.net** (Astrophysics Source Code Library) websi
 - **Search**: Typesense (optional; falls back to MySQL fulltext when unavailable)
 - **Status**: 39 of 54 v3 PHP endpoints ported, plus 28 v4-only additions. See `ENDPOINT_MAPPING.md`.
 
+**Refreshing the dev.ascl.net database from production** (only when asked): follow `AI/dev_db_refresh.md`. It runs on the cPanel host over a reverse SSH tunnel that the user opens per session; if the tunnel is down, give the user the directions in that file.
+
 ---
 
 ## Project Structure
