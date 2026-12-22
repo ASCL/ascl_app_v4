@@ -32,6 +32,8 @@ def _orcid_name(given, family):
 	(_orcid_name("John Quincy", "Smith"), "Smith, John Q."),
 	(_orcid_name(None, "Smith"), "Smith"),
 	(_orcid_name("William (Bill)", "Smith"), "Smith, William"),
+	(_orcid_name("William 'Bill'", "Smith"), "Smith, William"),
+	(_orcid_name("D'Arcy", "Smith"), "Smith, D'Arcy"),
 	(_orcid_name("B.A.", "Bassett"), "Bassett, B. A."),
 	# a given name the full parser would read as a family-name particle
 	(_orcid_name("De Hua", "Wang"), "Wang, De H."),

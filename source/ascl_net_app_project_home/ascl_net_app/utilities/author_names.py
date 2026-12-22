@@ -4,8 +4,9 @@ import re
 
 from nameparser import parse
 
-# A nickname in parentheses (ASCII or full-width) or double quotes.
-_NICKNAME = re.compile(r'\s*(?:[(（][^)）]*[)）]|["“][^"”]*["”])')
+# A nickname in parentheses (ASCII or full-width), double quotes, or single
+# quotes around a whole word (so the apostrophe in "D'Arcy" stays).
+_NICKNAME = re.compile(r'''\s*(?:[(（][^)）]*[)）]|["“][^"”]*["”]|(?<!\S)['‘][^'’]*['’](?!\S))''')
 # Between joined initials: "B.A." -> "B." "A."; "J.-P." stays whole.
 _AFTER_INITIAL = re.compile(r"(?<=\.)(?=[^\s.\-])")
 
