@@ -35,7 +35,7 @@ _ORGANIZATION = re.compile(
 	r"\b(?:collaboration|consortium|team|group|community|developers|contributors"
 	r"|cent(?:er|re)|universit(?:y|ies|ad|é)|institut[a-z]*|observator(?:y|ies)"
 	r"|laborator(?:y|ies)|division|department|branch|project|initiative"
-	r"|facility|archive|inc\.|corporation|nasa)\b",
+	r"|facility|archive|inc|corporation|nasa)\b",
 	re.IGNORECASE,
 )
 
@@ -73,30 +73,31 @@ def _render(family, given, middle):
 	return family or " ".join(given_parts)
 
 
-def _from_given_names(family, given_names, suffix=""):
+def _comma_form(family, given_names, suffix):
+	"""'Family, Given' from free text, where a credit may put a suffix or a
+	family-name particle after the given names ("Westin, Paul III", "Lalla,
+	Niccolò Di"); they join the family name, but the first given name always
+	stays (a given name such as "De")."""
 	tokens = _given_tokens(given_names)
-	# Trailing suffix or particles belong to the family name, but the first
-	# given name always stays (a given name such as "De").
 	if not suffix and len(tokens) > 1 and _SUFFIX.match(tokens[-1]):
 		suffix = tokens.pop()
 	particles = []
 	while len(tokens) > 1 and tokens[-1].lower() in _PARTICLES:
 		particles.insert(0, tokens.pop())
-	if particles:
-		family = " ".join(particles + [family])
 	return AuthorName(
 		given=tokens[0] if tokens else "",
 		middle=" ".join(tokens[1:]),
-		family=family,
+		family=" ".join(particles + [family]),
 		suffix=suffix,
 	)
 
 
 def is_organization(name):
-	# One word before a comma is a surname, even a keyword one ("Branch, David").
-	if re.match(r"[^\s,]+,", name.strip()):
-		return False
-	return bool(_ORGANIZATION.search(name))
+	"""A keyword anywhere marks an organization; in a name with a comma, only
+	after the first comma ("Associated Universities, Inc."), because before it
+	the keyword may be a surname ("Branch, David", "Van Branch, David")."""
+	_, comma, after = name.partition(",")
+	return bool(_ORGANIZATION.search(after if comma else name))
 
 
 def split_author_name(name_input):
@@ -124,7 +125,7 @@ def split_author_name(name_input):
 			family_words = parts[0].split()
 			if not suffix and len(family_words) > 1 and _SUFFIX.match(family_words[-1]):
 				suffix = family_words.pop()
-			return _from_given_names(" ".join(family_words), parts[1], suffix)
+			return _comma_form(" ".join(family_words), parts[1], suffix)
 
 	parsed = parse(name)
 	return AuthorName(parsed.given, parsed.middle, parsed.family, parsed.suffix, parsed.title)
@@ -152,5 +153,5 @@ def format_author_name(given_names, family_name):
 	drop a given name such as 'De'. Nicknames are removed, joined initials
 	split, the first given name kept and the rest initialed.
 	"""
-	name = _from_given_names(family_name.strip(), given_names)
-	return _render(name.family, name.given, name.middle)
+	tokens = _given_tokens(given_names)
+	return _render(family_name.strip(), tokens[0] if tokens else "", " ".join(tokens[1:]))

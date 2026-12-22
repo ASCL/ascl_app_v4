@@ -25,9 +25,9 @@ INSERT INTO orcid_provenance (short_name, label) VALUES
 CREATE TABLE IF NOT EXISTS author (
     pk INT AUTO_INCREMENT PRIMARY KEY,
     name VARCHAR(512) NOT NULL COMMENT 'Author name as displayed (original from credit field)',
-    given VARCHAR(128) NULL COMMENT 'Given (first) name, parsed via nameparser',
-    middle VARCHAR(128) NULL COMMENT 'Middle name(s), parsed via nameparser',
-    family VARCHAR(128) NULL COMMENT 'Family (last) name, parsed via nameparser',
+    given VARCHAR(128) NULL COMMENT 'Given (first) name, from ascl_net_app.utilities.author_names',
+    middle VARCHAR(128) NULL COMMENT 'Middle name(s), from ascl_net_app.utilities.author_names',
+    family VARCHAR(512) NULL COMMENT 'Family (last) name, or an organization''s whole name (as wide as name)',
     orcid VARCHAR(19) NULL COMMENT 'ORCID iD (format: 0000-0000-0000-000X)',
     orcid_provenance_pk SMALLINT NULL COMMENT 'FK to orcid_provenance table',
 

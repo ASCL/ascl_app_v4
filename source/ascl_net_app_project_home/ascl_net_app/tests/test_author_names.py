@@ -22,9 +22,11 @@ from ascl_net_app.utilities.author_names import normalize_author_name
 	# a particle written after the given names joins the family name
 	("Lalla, Niccolò Di", "Di Lalla, Niccolò"),
 	("Westin, Paul III", "Westin III, Paul"),
-	# organizations are kept as written; a one-word surname is not one
+	# organizations are kept as written; with a comma, the keyword counts only
+	# after it, so a keyword surname is still a person
 	("LIGO Scientific Collaboration", "LIGO Scientific Collaboration"),
-	("Branch, David", "Branch, David"),
+	("Associated Universities, Inc.", "Associated Universities, Inc."),
+	("Van Branch, David", "Van Branch, David"),
 ])
 def test_normalize_author_name(raw, normalized):
 	assert normalize_author_name(raw)[0] == normalized
@@ -47,6 +49,8 @@ def _orcid_name(given, family):
 	(_orcid_name("B.A.", "Bassett"), "Bassett, B. A."),
 	# a given name the full parser would read as a family-name particle
 	(_orcid_name("De Hua", "Wang"), "Wang, De H."),
+	# ORCID's fields are trusted: no particle moved out of the given names
+	(_orcid_name("Maria De", "García López"), "García López, Maria D."),
 	(None, None),
 ])
 def test_orcid_lookup_name(client, monkeypatch, orcid_name, name):
