@@ -8,7 +8,7 @@ from flask import render_template, request, redirect, session, jsonify
 from datetime import datetime
 from sqlalchemy import text
 
-from ascl_net_app.utilities.author_names import normalize_author_name
+from ascl_net_app.utilities.author_names import format_author_name, normalize_author_name
 
 submit_code_page = flask.Blueprint("submit_code_page", __name__)
 
@@ -272,8 +272,8 @@ def public_orcid_lookup(orcid_id):
 		if not family:
 			return jsonify({"orcid": orcid_id, "found": False, "error": "No name found for this ORCID"})
 
-		# Normalize to "Family, Given I." format
-		normalized, _ = normalize_author_name(f"{given} {family}" if given else family)
+		# ORCID gives the names split; keep its family name as is
+		normalized = format_author_name(given, family)
 
 		return jsonify({
 			"orcid": orcid_id,

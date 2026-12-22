@@ -32,7 +32,7 @@
 #
 # Requirements:
 #   - MySQL credentials in ~/.my.cnf under [client_ascl_root] section
-#   - Python 3 with phpserialize, mysqlclient, nameparser, and pytest modules
+#   - Python 3.11+ with phpserialize, mysqlclient or pymysql, "nameparser>=3,<4" and pytest (checked before anything is dropped)
 #
 # =============================================================================
 
@@ -174,6 +174,19 @@ echo -e "${RED}=================================================================
 echo -e "${RED}  WARNING: This will PERMANENTLY DELETE all data in '$TARGET_DB'${NC}"
 echo -e "${RED}=============================================================================${NC}"
 echo ""
+
+# Check the Python steps' modules now, before the database is dropped.
+if ! "$PY" -c '
+import phpserialize, pytest
+from nameparser import parse
+try:
+    import MySQLdb
+except ImportError:
+    import pymysql
+'; then
+    print_error "$PY lacks a module the Python steps need (phpserialize, pytest, nameparser>=3,<4, mysqlclient or pymysql). Set PYTHON=/path/to/python."
+    exit 1
+fi
 
 # Confirmation prompt
 echo -e "To proceed, type ${BOLD}yesiknow${NC} and press Enter:"

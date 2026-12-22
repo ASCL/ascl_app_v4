@@ -1570,9 +1570,9 @@ def normalize_name():
 		"original": name_input,
 		"normalized": normalized,
 		"parsed": {
-			"given": name.given,
+			"first": name.given,
 			"middle": name.middle,
-			"family": name.family,
+			"last": name.family,
 			"suffix": name.suffix,
 			"title": name.title
 		}

@@ -8,7 +8,7 @@ and creates code_to_author join records preserving display order.
 
 Prerequisites:
     - Run create_author_table.sql first to create the tables.
-    - pip install "nameparser>=3" mysqlclient
+    - pip install "nameparser>=3,<4" mysqlclient
 
 Usage:
     python migrate_credit_to_authors.py DATABASE [--dry-run]
@@ -20,7 +20,7 @@ import os
 try:
     from nameparser import parse as parse_name
 except ImportError:
-    print('ERROR: nameparser module not found. Install with: pip install "nameparser>=3"')
+    print('ERROR: nameparser module not found. Install with: pip install "nameparser>=3,<4"')
     sys.exit(1)
 
 try:
