@@ -12,6 +12,7 @@ from markupsafe import escape
 import bcrypt
 
 from ascl_net_app.utilities.bibcode import bibcode_author_initial, bibcode_is_current, make_bibcode
+from ascl_net_app.utilities.author_names import normalize_author_name
 
 admin_page = flask.Blueprint("admin_page", __name__, url_prefix="/admin")
 
@@ -1552,9 +1553,8 @@ def typesense_status():
 @admin_page.route("/api/normalize_name", methods=["POST"])
 @_login_required
 def normalize_name():
-	"""Normalize an author name to 'Last, First M.' format. Returns JSON."""
+	"""Normalize an author name to 'Family, Given M.' format. Returns JSON."""
 	from flask import jsonify
-	from nameparser import HumanName
 
 	data = request.get_json()
 	if not data or "name" not in data:
@@ -1564,46 +1564,15 @@ def normalize_name():
 	if not name_input:
 		return jsonify({"error": "Empty name"}), 400
 
-	# Parse the name
-	name = HumanName(name_input)
-
-	# Build normalized format: "Last, First M."
-	parts = []
-
-	# Last name (including suffix like Jr., III, etc.)
-	last = name.last
-	if name.suffix:
-		last = f"{last} {name.suffix}"
-
-	if last:
-		parts.append(last)
-
-	# First name and middle initial(s)
-	first_parts = []
-	if name.first:
-		first_parts.append(name.first)
-	if name.middle:
-		# Convert middle names to initials
-		middle_initials = " ".join(
-			m[0] + "." if len(m) > 1 and not m.endswith(".") else m
-			for m in name.middle.split()
-		)
-		first_parts.append(middle_initials)
-
-	if first_parts:
-		if parts:
-			parts[0] += ","
-		parts.extend(first_parts)
-
-	normalized = " ".join(parts) if parts else name_input
+	normalized, name = normalize_author_name(name_input)
 
 	return jsonify({
 		"original": name_input,
 		"normalized": normalized,
 		"parsed": {
-			"first": name.first,
+			"given": name.given,
 			"middle": name.middle,
-			"last": name.last,
+			"family": name.family,
 			"suffix": name.suffix,
 			"title": name.title
 		}

@@ -367,7 +367,7 @@ source /itss/home/devascl/virtualenv/ascl_app_v4/3.13/bin/activate && cd /itss/h
 ### 3. Install Dependencies
 
 ```bash
-pip install flask pymysql bcrypt requests nameparser phpserialize python-dotenv termcolor cryptography
+pip install flask pymysql bcrypt requests "nameparser>=3" phpserialize python-dotenv termcolor cryptography
 ```
 
 The `ascl_core` and `dm-dbcore` packages must also be installed — see step 4.

@@ -42,7 +42,7 @@ cPanel creates a virtualenv at `/itss/home/<account>/virtualenv/ascl_app_v4/3.13
 ```bash
 source /itss/home/<account>/virtualenv/ascl_app_v4/3.13/bin/activate
 cd /itss/home/<account>/ascl_app_v4
-pip install flask pymysql bcrypt requests nameparser phpserialize \
+pip install flask pymysql bcrypt requests "nameparser>=3" phpserialize \
             python-dotenv termcolor cryptography httpx typesense
 ```
 

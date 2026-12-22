@@ -8,6 +8,8 @@ from flask import render_template, request, redirect, session, jsonify
 from datetime import datetime
 from sqlalchemy import text
 
+from ascl_net_app.utilities.author_names import normalize_author_name
+
 submit_code_page = flask.Blueprint("submit_code_page", __name__)
 
 # Bot challenge answer (case-insensitive, spaces stripped)
@@ -50,38 +52,6 @@ def _invalid_orcid_errors(authors_json):
 				'An ORCID iD looks like 0000-0002-1825-0097.'
 			)
 	return errors
-
-
-def _normalize_name(name_input):
-	"""Normalize an author name to 'Last, First M.' format."""
-	from nameparser import HumanName
-
-	name = HumanName(name_input)
-
-	parts = []
-	last = name.last
-	if name.suffix:
-		last = f"{last} {name.suffix}"
-
-	if last:
-		parts.append(last)
-
-	first_parts = []
-	if name.first:
-		first_parts.append(name.first)
-	if name.middle:
-		middle_initials = " ".join(
-			m[0] + "." if len(m) > 1 and not m.endswith(".") else m
-			for m in name.middle.split()
-		)
-		first_parts.append(middle_initials)
-
-	if first_parts:
-		if parts:
-			parts[0] += ","
-		parts.extend(first_parts)
-
-	return " ".join(parts) if parts else name_input
 
 
 def _add_links_for_code(db_session, code_pk, link_type_short_name, urls_text):
@@ -195,7 +165,7 @@ def public_normalize_name():
 	if not name_input:
 		return jsonify({"error": "Empty name"}), 400
 
-	normalized = _normalize_name(name_input)
+	normalized, _ = normalize_author_name(name_input)
 
 	return jsonify({
 		"original": name_input,
@@ -249,7 +219,7 @@ def public_bibcode_authors(bibcode):
 						orcid = orcid_user[i]
 						orcid_source = "ads"
 
-					normalized = _normalize_name(name)
+					normalized, _ = normalize_author_name(name)
 					authors.append({
 						"name": normalized,
 						"original": name,
@@ -303,7 +273,7 @@ def public_orcid_lookup(orcid_id):
 			return jsonify({"orcid": orcid_id, "found": False, "error": "No name found for this ORCID"})
 
 		# Normalize to "Family, Given I." format
-		normalized = _normalize_name(f"{given} {family}" if given else family)
+		normalized, _ = normalize_author_name(f"{given} {family}" if given else family)
 
 		return jsonify({
 			"orcid": orcid_id,
