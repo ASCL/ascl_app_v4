@@ -24,6 +24,8 @@ from ascl_net_app.utilities.author_names import normalize_author_name, split_aut
 	("Westin, Paul III", "Westin III, Paul"),
 	# organizations are kept as written
 	("LIGO Scientific Collaboration", "LIGO Scientific Collaboration"),
+	# classified once, on the cleaned name, so rendering keeps the given name
+	("Center\u200bman, David", "Centerman, David"),
 ])
 def test_normalize_author_name(raw, normalized):
 	assert normalize_author_name(raw)[0] == normalized

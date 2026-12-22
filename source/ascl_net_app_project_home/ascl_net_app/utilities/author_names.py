@@ -49,6 +49,7 @@ class AuthorName:
 	family: str = ""
 	suffix: str = ""
 	title: str = ""
+	organization: bool = False
 
 
 def _given_tokens(given_names):
@@ -96,7 +97,13 @@ def _comma_form(family, given_names, suffix):
 
 def is_organization(name):
 	"""An organization keyword anywhere outside a nickname ("Smith, John
-	(NASA)" is a person)."""
+	(NASA)" is a person).
+
+	Known limits of a keyword list: a surname that is a keyword ("Center,
+	David") is read as an organization, and an organization named only by
+	words not in the list, or whose only keyword is in parentheses, as a
+	person. None of the current credits is such a case.
+	"""
 	return bool(_ORGANIZATION.search(_NICKNAME.sub("", name)))
 
 
@@ -115,7 +122,7 @@ def split_author_name(name_input):
 	"""
 	name = " ".join(_ZERO_WIDTH.sub("", name_input).split())
 	if is_organization(name):
-		return AuthorName(family=name)
+		return AuthorName(family=name, organization=True)
 
 	parts = [p.strip() for p in name.split(",")]
 	several_people = re.search(r"\band\b|&", name, re.IGNORECASE)
@@ -138,7 +145,7 @@ def normalize_author_name(name_input):
 	parsed parts, is returned as written.
 	"""
 	name = split_author_name(name_input)
-	if is_organization(name_input):
+	if name.organization:
 		return name.family, name
 	family = f"{name.family} {name.suffix}" if name.suffix else name.family
 	return _render(family, name.given, name.middle) or name_input, name
