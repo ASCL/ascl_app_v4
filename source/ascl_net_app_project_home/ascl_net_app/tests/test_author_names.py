@@ -22,8 +22,15 @@ from ascl_net_app.utilities.author_names import normalize_author_name, split_aut
 	# a particle written after the given names joins the family name
 	("Lalla, Niccolò Di", "Di Lalla, Niccolò"),
 	("Westin, Paul III", "Westin III, Paul"),
+	("Smith, John jr", "Smith jr, John"),
+	# a leading title is dropped; a nickname in the family part too
+	("Smith, Dr. John", "Smith, John"),
+	("Smith (Bill), William", "Smith, William"),
+	# "et al." marks several people: left to the parser, not initialed
+	("Doe, J. et al.", "Doe, J. et al."),
 	# organizations are kept as written
 	("LIGO Scientific Collaboration", "LIGO Scientific Collaboration"),
+	("Laboratoire d'Aérologie", "Laboratoire d'Aérologie"),
 	# classified once, on the cleaned name, so rendering keeps the given name
 	("Center\u200bman, David", "Centerman, David"),
 ])

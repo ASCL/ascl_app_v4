@@ -10,8 +10,9 @@ and creates code_to_author join records preserving display order.
 
 Prerequisites:
     - Run create_author_table.sql first to create the tables.
-    - The app's requirements.txt installed (nameparser 3.x; mysqlclient or
-      pymysql).
+    - The app's requirements.txt installed: the script imports the app
+      package, which needs Flask, nameparser 3.x and PyMySQL (installed as
+      the MySQLdb module).
 
 Usage:
     python migrate_credit_to_authors.py DATABASE [--dry-run]

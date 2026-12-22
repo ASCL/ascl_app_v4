@@ -21,10 +21,16 @@ _NICKNAME = re.compile(r'''\s*(?:[(（][^)）]*[)）]|["“][^"”]*["”]|(?<!\
 _AFTER_INITIAL = re.compile(r"(?<=\.)(?=[^\s.\-])")
 # Generational suffixes, as written after a second comma ("Gott, J. Richard,
 # III") or at the end of the family name ("Allam Jr, Tarek").
-_SUFFIX = re.compile(r"^(?:Jr\.?|Sr\.?|II|III|IV)$")
+_SUFFIX = re.compile(r"^(?:Jr\.?|Sr\.?|II|III|IV)$", re.IGNORECASE)
+# Academic and courtesy titles written before the given names ("Smith, Dr.
+# John"). Only these, not the parser's long list, which takes given names
+# such as "Lady" for titles.
+_TITLES = {"dr", "dr.", "prof", "prof.", "mr", "mr.", "mrs", "mrs.", "ms", "ms."}
 # Family-name particles that some credits put after the given names
 # ("Lalla, Niccolò Di"); moved to the front of the family name. "San" is not
-# here: in "Chu, Chung San" it is a given name.
+# here: in "Chu, Chung San" it is a given name. Known limit: some of these are
+# also Vietnamese or Chinese given-name syllables ("Tran, Minh Van" becomes
+# "Van Tran, Minh"); the current credits it changes are all particles.
 _PARTICLES = {"al", "da", "das", "de", "del", "della", "den", "der", "di", "do",
 	"dos", "du", "el", "la", "le", "ten", "ter", "van", "von"}
 # Zero-width characters pasted in with some names.
@@ -35,8 +41,8 @@ _ZERO_WIDTH = re.compile("[\u200b\u200c\u200d\u2060\ufeff]")
 # left out, since a keyword anywhere in the name decides.
 _ORGANIZATION = re.compile(
 	r"\b(?:collaboration|consortium|team|group|community|developers|contributors"
-	r"|cent(?:er|re)|universit(?:y|ies|ad|é)|institut[a-z]*|observator(?:y|ies)"
-	r"|laborator(?:y|ies)|division|department|project|initiative"
+	r"|cent(?:er|re)|universi[a-zà-ÿ]*|institut[a-z]*|observ(?:ator|atoire)[a-z]*"
+	r"|labor(?:ator|atoire)[a-z]*|division|department|project|initiative"
 	r"|facility|archive|inc|corporation|nasa)\b",
 	re.IGNORECASE,
 )
@@ -82,6 +88,8 @@ def _comma_form(family, given_names, suffix):
 	Niccolò Di"); they join the family name, but the first given name always
 	stays (a given name such as "De")."""
 	tokens = _given_tokens(given_names)
+	while len(tokens) > 1 and tokens[0].lower() in _TITLES:
+		tokens.pop(0)
 	if not suffix and len(tokens) > 1 and _SUFFIX.match(tokens[-1]):
 		suffix = tokens.pop()
 	particles = []
@@ -100,9 +108,11 @@ def is_organization(name):
 	(NASA)" is a person).
 
 	Known limits of a keyword list: a surname that is a keyword ("Center,
-	David") is read as an organization, and an organization named only by
-	words not in the list, or whose only keyword is in parentheses, as a
-	person. None of the current credits is such a case.
+	David") is read as an organization (no current credit), and an
+	organization named only by words not in the list, or whose only keyword
+	is in parentheses, as a person. Current credits of that second kind
+	("U.S. Navy", "N-Body Shop", "Science Software Branch at STScI", bare
+	acronyms such as "JPL") are split as people, as they were before.
 	"""
 	return bool(_ORGANIZATION.search(_NICKNAME.sub("", name)))
 
@@ -116,20 +126,21 @@ def split_author_name(name_input):
 	  particle guesses cannot override the comma; a generational suffix after
 	  a second comma or at the end of the family name is the suffix.
 	  Particles written after the given names ("Lalla, Niccolò Di") join the
-	  front of the family name.
+	  front of the family name; a leading "Dr." or "Prof." is dropped.
 	- Anything else, including a comma form with more parts than that or
-	  with "and" or "&" (several people in one entry), is left to nameparser.
+	  with "and", "&" or "et al." (several people in one entry), is left to
+	  nameparser.
 	"""
 	name = " ".join(_ZERO_WIDTH.sub("", name_input).split())
 	if is_organization(name):
 		return AuthorName(family=name, organization=True)
 
 	parts = [p.strip() for p in name.split(",")]
-	several_people = re.search(r"\band\b|&", name, re.IGNORECASE)
+	several_people = re.search(r"\band\b|&|\bet al\b", name, re.IGNORECASE)
 	if len(parts) in (2, 3) and parts[0] and parts[1] and not several_people:
 		suffix = parts[2] if len(parts) == 3 else ""
 		if not suffix or _SUFFIX.match(suffix):
-			family_words = parts[0].split()
+			family_words = _NICKNAME.sub("", parts[0]).split()
 			if not suffix and len(family_words) > 1 and _SUFFIX.match(family_words[-1]):
 				suffix = family_words.pop()
 			return _comma_form(" ".join(family_words), parts[1], suffix)
