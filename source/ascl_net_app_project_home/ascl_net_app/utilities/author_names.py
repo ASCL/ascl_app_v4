@@ -1,6 +1,13 @@
 """Author names in the ASCL credit format, 'Family, Given M.'"""
 
+import re
+
 from nameparser import parse
+
+# A nickname in parentheses (ASCII or full-width) or double quotes.
+_NICKNAME = re.compile(r'\s*(?:[(（][^)）]*[)）]|["“][^"”]*["”])')
+# Between joined initials: "B.A." -> "B." "A."; "J.-P." stays whole.
+_AFTER_INITIAL = re.compile(r"(?<=\.)(?=[^\s.\-])")
 
 
 def _initials(names):
@@ -35,13 +42,18 @@ def normalize_author_name(name_input):
 def format_author_name(given_names, family_name):
 	"""Render names that arrive already split (as ORCID gives them).
 
-	The family name is used as given, so a compound surname such as
-	'García López' is not re-parsed. The given names are parsed in the
-	'Family, Given' form, which drops nicknames ('William (Bill)') and splits
-	joined initials ('B.A.'), as normalize_author_name() does.
+	Both fields are taken as what they say they are: the family name is used
+	as given, so 'García López' stays whole, and the given names are not run
+	through the full parser, whose title, particle and suffix guesses would
+	drop a given name such as 'De'. Nicknames are removed, joined initials
+	split, the first given name kept and the rest initialed.
 	"""
 	family = family_name.strip()
-	if not given_names.strip():
+	tokens = [
+		part
+		for token in _NICKNAME.sub("", given_names).split()
+		for part in _AFTER_INITIAL.split(token)
+	]
+	if not tokens:
 		return family
-	name = parse(f"{family}, {given_names}")
-	return _render(family, name.given, name.middle)
+	return _render(family, tokens[0], " ".join(tokens[1:]))
