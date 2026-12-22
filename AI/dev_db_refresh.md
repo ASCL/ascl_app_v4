@@ -23,8 +23,9 @@ Both sites are cPanel accounts on one MTU host (`groups-2027.it.mtu.edu`,
   (`-D ascl_db`) when using another login.
 - MySQL is reachable at `127.0.0.1:3306` over TCP.
 - Python for the migration: `~/virtualenv/ascl_app_v4/3.13/bin/python` in
-  devascl (has pymysql, nameparser, phpserialize, pytest). System `python3`
-  has none of them.
+  devascl, with the app's `requirements.txt` installed (the migration's
+  Python steps import the app package and need nameparser 3.x; the wrapper
+  checks this before dropping anything). System `python3` has none of it.
 - The host's `crontab` command prints `Backup of <user>'s previous crontab
   saved to ...` on **stdout**, so `crontab -l` output contains that line. Strip
   it before feeding a listing back to `crontab`, and install a new crontab only

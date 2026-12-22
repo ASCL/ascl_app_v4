@@ -43,11 +43,12 @@ set -e  # Exit on error
 # -----------------------------------------------------------------------------
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DEFAULT_TARGET_DB="ascl_db_v4"
-# Interpreter for the Python steps; it needs phpserialize, nameparser, pytest
-# and mysqlclient or pymysql. Override with PYTHON=/path/to/python.
+# Interpreter for the Python steps (what it needs: Requirements, above).
+# Override with PYTHON=/path/to/python.
 PY="${PYTHON:-python3}"
 
-# The Python migration steps; the preflight check imports each of them.
+# The Python migration steps; the preflight check imports each of them, so a
+# missing one stops the run before anything is dropped.
 MIGRATE_SCRIPT="$SCRIPT_DIR/migrate_serialized_to_links.py"
 AUTHOR_MIGRATE_SCRIPT="$SCRIPT_DIR/migrate_credit_to_authors.py"
 BIBCODE_FIX_SCRIPT="$SCRIPT_DIR/fix_bibcode_initials.py"
@@ -298,13 +299,8 @@ fi
 
 # Run PHP serialization migration
 print_step "9/22" "Migrating PHP-serialized fields to link table..."
-if [[ -f "$MIGRATE_SCRIPT" ]]; then
-    "$PY" "$MIGRATE_SCRIPT" "$TARGET_DB"
-    print_success "PHP-serialized fields migrated"
-else
-    print_warning "Migration script not found: $MIGRATE_SCRIPT"
-    print_warning "Skipping PHP-serialized field migration"
-fi
+"$PY" "$MIGRATE_SCRIPT" "$TARGET_DB"
+print_success "PHP-serialized fields migrated"
 
 # Create author tables and migrate credit field
 print_step "10/22" "Creating author, orcid_provenance, and code_to_author tables..."
@@ -317,19 +313,11 @@ else
 fi
 
 print_step "11/22" "Migrating codes.credit to author table..."
-if [[ -f "$AUTHOR_MIGRATE_SCRIPT" ]]; then
-    "$PY" "$AUTHOR_MIGRATE_SCRIPT" "$TARGET_DB"
-    print_success "Credit field migrated to authors"
-else
-    print_warning "Migration script not found: $AUTHOR_MIGRATE_SCRIPT"
-fi
+"$PY" "$AUTHOR_MIGRATE_SCRIPT" "$TARGET_DB"
+print_success "Credit field migrated to authors"
 
 # Repair bibcodes v3 left without a valid final letter (diacritic surnames)
 print_step "12/22" "Repairing bibcode initials..."
-if [[ ! -f "$BIBCODE_FIX_SCRIPT" ]]; then
-    print_error "Migration script not found: $BIBCODE_FIX_SCRIPT"
-    exit 1
-fi
 "$PY" "$BIBCODE_FIX_SCRIPT" "$TARGET_DB"
 print_success "Bibcode initials repaired"
 
