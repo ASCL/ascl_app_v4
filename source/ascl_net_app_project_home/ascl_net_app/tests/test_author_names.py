@@ -3,7 +3,7 @@
 import pytest
 import requests
 
-from ascl_net_app.utilities.author_names import normalize_author_name
+from ascl_net_app.utilities.author_names import normalize_author_name, split_author_name
 
 
 # Expected values are the ASCL credit format: family name (with suffix),
@@ -22,14 +22,25 @@ from ascl_net_app.utilities.author_names import normalize_author_name
 	# a particle written after the given names joins the family name
 	("Lalla, Niccolò Di", "Di Lalla, Niccolò"),
 	("Westin, Paul III", "Westin III, Paul"),
-	# organizations are kept as written; with a comma, the keyword counts only
-	# after it, so a keyword surname is still a person
+	# organizations are kept as written
 	("LIGO Scientific Collaboration", "LIGO Scientific Collaboration"),
-	("Associated Universities, Inc.", "Associated Universities, Inc."),
-	("Van Branch, David", "Van Branch, David"),
 ])
 def test_normalize_author_name(raw, normalized):
 	assert normalize_author_name(raw)[0] == normalized
+
+
+# The fields the migration stores in author.given/middle/family. An
+# organization keeps its whole name as the family name; a keyword inside a
+# nickname, or a surname, does not make an organization.
+@pytest.mark.parametrize("raw, given, middle, family", [
+	("SDSS Collaboration, the", "", "", "SDSS Collaboration, the"),
+	("Associated Universities, Inc.", "", "", "Associated Universities, Inc."),
+	("Smith, John (NASA)", "John", "", "Smith"),
+	("Van Branch, David", "David", "", "Van Branch"),
+])
+def test_split_author_name(raw, given, middle, family):
+	name = split_author_name(raw)
+	assert (name.given, name.middle, name.family) == (given, middle, family)
 
 
 def _orcid_name(given, family):

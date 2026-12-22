@@ -31,10 +31,12 @@ _PARTICLES = {"al", "da", "das", "de", "del", "della", "den", "der", "di", "do",
 _ZERO_WIDTH = re.compile("[\u200b\u200c\u200d\u2060\ufeff]")
 # Words that mark an organization rather than a person ("LIGO Scientific
 # Collaboration", "SunPy Development Team"); such a name is kept as written.
+# A word that is also a common surname (Branch, as in "Branch, David") is
+# left out, since a keyword anywhere in the name decides.
 _ORGANIZATION = re.compile(
 	r"\b(?:collaboration|consortium|team|group|community|developers|contributors"
 	r"|cent(?:er|re)|universit(?:y|ies|ad|é)|institut[a-z]*|observator(?:y|ies)"
-	r"|laborator(?:y|ies)|division|department|branch|project|initiative"
+	r"|laborator(?:y|ies)|division|department|project|initiative"
 	r"|facility|archive|inc|corporation|nasa)\b",
 	re.IGNORECASE,
 )
@@ -93,11 +95,9 @@ def _comma_form(family, given_names, suffix):
 
 
 def is_organization(name):
-	"""A keyword anywhere marks an organization; in a name with a comma, only
-	after the first comma ("Associated Universities, Inc."), because before it
-	the keyword may be a surname ("Branch, David", "Van Branch, David")."""
-	_, comma, after = name.partition(",")
-	return bool(_ORGANIZATION.search(after if comma else name))
+	"""An organization keyword anywhere outside a nickname ("Smith, John
+	(NASA)" is a person)."""
+	return bool(_ORGANIZATION.search(_NICKNAME.sub("", name)))
 
 
 def split_author_name(name_input):
