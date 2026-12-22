@@ -25,6 +25,7 @@ from ascl_net_app.utilities.author_names import normalize_author_name, split_aut
 	("Smith, John jr", "Smith jr, John"),
 	# a leading title is dropped; a nickname in the family part too
 	("Smith, Dr. John", "Smith, John"),
+	("Dr. Smith, John", "Smith, John"),
 	("Smith (Bill), William", "Smith, William"),
 	# "et al." marks several people: left to the parser, not initialed
 	("Doe, J. et al.", "Doe, J. et al."),

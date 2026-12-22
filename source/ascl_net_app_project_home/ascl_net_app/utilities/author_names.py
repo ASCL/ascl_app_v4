@@ -126,7 +126,8 @@ def split_author_name(name_input):
 	  particle guesses cannot override the comma; a generational suffix after
 	  a second comma or at the end of the family name is the suffix.
 	  Particles written after the given names ("Lalla, Niccolò Di") join the
-	  front of the family name; a leading "Dr." or "Prof." is dropped.
+	  front of the family name; a "Dr." or "Prof." before either part is
+	  dropped.
 	- Anything else, including a comma form with more parts than that or
 	  with "and", "&" or "et al." (several people in one entry), is left to
 	  nameparser.
@@ -141,6 +142,8 @@ def split_author_name(name_input):
 		suffix = parts[2] if len(parts) == 3 else ""
 		if not suffix or _SUFFIX.match(suffix):
 			family_words = _NICKNAME.sub("", parts[0]).split()
+			while len(family_words) > 1 and family_words[0].lower() in _TITLES:
+				family_words.pop(0)
 			if not suffix and len(family_words) > 1 and _SUFFIX.match(family_words[-1]):
 				suffix = family_words.pop()
 			return _comma_form(" ".join(family_words), parts[1], suffix)
