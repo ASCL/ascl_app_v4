@@ -19,6 +19,10 @@ from ascl_net_app.utilities.author_names import normalize_author_name, split_aut
 	# guess ("San" is a given name here)
 	("Henao, Lady", "Henao, Lady"),
 	("Chu, Chung San", "Chu, Chung S."),
+	# after an initial, "San" is the family-name particle
+	("Juan, J. San", "San Juan, J."),
+	# a stray comma before a middle initial
+	("Lightfoot, John, L.", "Lightfoot, John L."),
 	# a particle written after the given names joins the family name
 	("Lalla, Niccolò Di", "Di Lalla, Niccolò"),
 	("Westin, Paul III", "Westin III, Paul"),
@@ -42,15 +46,17 @@ def test_normalize_author_name(raw, normalized):
 # The fields the migration stores in author.given/middle/family. An
 # organization keeps its whole name as the family name; a keyword inside a
 # nickname, or a surname, does not make an organization.
-@pytest.mark.parametrize("raw, given, middle, family", [
-	("SDSS Collaboration, the", "", "", "SDSS Collaboration, the"),
-	("Associated Universities, Inc.", "", "", "Associated Universities, Inc."),
-	("Smith, John (NASA)", "John", "", "Smith"),
-	("Van Branch, David", "David", "", "Van Branch"),
+@pytest.mark.parametrize("raw, given, middle, family, title", [
+	("SDSS Collaboration, the", "", "", "SDSS Collaboration, the", ""),
+	("Associated Universities, Inc.", "", "", "Associated Universities, Inc.", ""),
+	("Smith, John (NASA)", "John", "", "Smith", ""),
+	("Van Branch, David", "David", "", "Van Branch", ""),
+	# a dropped title is still reported (the admin endpoint returns it)
+	("Smith, Dr. John", "John", "", "Smith", "Dr."),
 ])
-def test_split_author_name(raw, given, middle, family):
+def test_split_author_name(raw, given, middle, family, title):
 	name = split_author_name(raw)
-	assert (name.given, name.middle, name.family) == (given, middle, family)
+	assert (name.given, name.middle, name.family, name.title) == (given, middle, family, title)
 
 
 def _orcid_name(given, family):

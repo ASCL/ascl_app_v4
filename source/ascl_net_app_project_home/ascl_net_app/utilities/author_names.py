@@ -1,7 +1,9 @@
 """Author names in the ASCL credit format, 'Family, Given M.'
 
 The app (typed, ADS and ORCID names) and the v3 -> v4 migration
-(codes.credit -> the author table) both split names here, so they agree.
+(codes.credit -> the author table) both split names here, so they agree on
+given, middle and family. The author table has no suffix column (issue #36),
+so a suffix ("Jr.", "III") is kept only in author.name.
 """
 
 import re
@@ -28,7 +30,8 @@ _SUFFIX = re.compile(r"^(?:Jr\.?|Sr\.?|II|III|IV)$", re.IGNORECASE)
 _TITLES = {"dr", "dr.", "prof", "prof.", "mr", "mr.", "mrs", "mrs.", "ms", "ms."}
 # Family-name particles that some credits put after the given names
 # ("Lalla, Niccolò Di"); moved to the front of the family name. "San" is not
-# here: in "Chu, Chung San" it is a given name. Known limit: some of these are
+# here as such: in "Chu, Chung San" it is a given name, so it counts as a
+# particle only after an initial ("Juan, J. San"). Known limit: some of these are
 # also Vietnamese or Chinese given-name syllables ("Tran, Minh Van" becomes
 # "Van Tran, Minh"); the current credits it changes are all particles.
 _PARTICLES = {"al", "da", "das", "de", "del", "della", "den", "der", "di", "do",
@@ -88,18 +91,23 @@ def _comma_form(family, given_names, suffix):
 	Niccolò Di"); they join the family name, but the first given name always
 	stays (a given name such as "De")."""
 	tokens = _given_tokens(given_names)
+	titles = []
 	while len(tokens) > 1 and tokens[0].lower() in _TITLES:
-		tokens.pop(0)
+		titles.append(tokens.pop(0))
 	if not suffix and len(tokens) > 1 and _SUFFIX.match(tokens[-1]):
 		suffix = tokens.pop()
 	particles = []
-	while len(tokens) > 1 and tokens[-1].lower() in _PARTICLES:
+	while len(tokens) > 1 and (
+		tokens[-1].lower() in _PARTICLES
+		or (tokens[-1].lower() == "san" and tokens[-2].endswith("."))
+	):
 		particles.insert(0, tokens.pop())
 	return AuthorName(
 		given=tokens[0] if tokens else "",
 		middle=" ".join(tokens[1:]),
 		family=" ".join(particles + [family]),
 		suffix=suffix,
+		title=" ".join(titles),
 	)
 
 
@@ -110,7 +118,8 @@ def is_organization(name):
 	Known limits of a keyword list: a surname that is a keyword ("Center,
 	David") is read as an organization (no current credit), and an
 	organization named only by words not in the list, or whose only keyword
-	is in parentheses, as a person. Current credits of that second kind
+	is in parentheses, as a person. A person typed with an affiliation
+	("Smith, John, University of X") is kept whole, as an organization. Current credits of that second kind
 	("U.S. Navy", "N-Body Shop", "Science Software Branch at STScI", bare
 	acronyms such as "JPL") are split as people, as they were before.
 	"""
@@ -140,13 +149,21 @@ def split_author_name(name_input):
 	several_people = re.search(r"\band\b|&|\bet al\b", name, re.IGNORECASE)
 	if len(parts) in (2, 3) and parts[0] and parts[1] and not several_people:
 		suffix = parts[2] if len(parts) == 3 else ""
+		# A stray comma before a middle initial ("Lightfoot, John, L."); with
+		# more than one given word ("Pavlov, A. Quirrenbach, A.") it is more
+		# likely a second person, left to the parser.
+		if suffix and len(parts[1].split()) == 1 and re.fullmatch(r"(?:\w\.\s*)+", suffix):
+			parts[1], suffix = f"{parts[1]} {suffix}", ""
 		if not suffix or _SUFFIX.match(suffix):
 			family_words = _NICKNAME.sub("", parts[0]).split()
+			family_titles = []
 			while len(family_words) > 1 and family_words[0].lower() in _TITLES:
-				family_words.pop(0)
+				family_titles.append(family_words.pop(0))
 			if not suffix and len(family_words) > 1 and _SUFFIX.match(family_words[-1]):
 				suffix = family_words.pop()
-			return _comma_form(" ".join(family_words), parts[1], suffix)
+			name = _comma_form(" ".join(family_words), parts[1], suffix)
+			name.title = " ".join(family_titles + ([name.title] if name.title else []))
+			return name
 
 	parsed = parse(name)
 	return AuthorName(parsed.given, parsed.middle, parsed.family, parsed.suffix, parsed.title)

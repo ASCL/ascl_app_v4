@@ -14,7 +14,7 @@
 #      - create_code_correction_tables.sql (user-submitted corrections)
 #      - migrate_serialized_to_links.py (PHP serialized fields → link table)
 #      - create_author_table.sql (author, orcid_provenance, code_to_author tables)
-#      - migrate_credit_to_authors.py (codes.credit → author table via nameparser)
+#      - migrate_credit_to_authors.py (codes.credit → author table via ascl_net_app.utilities.author_names)
 #      - fix_bibcode_initials.py (bibcodes v3 left without a valid final letter)
 #      - create_link_check_table.sql (link checker results table)
 #      - create_code_archive_table.sql (icecave archival status table)
