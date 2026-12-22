@@ -47,6 +47,24 @@ DEFAULT_TARGET_DB="ascl_db_v4"
 # Override with PYTHON=/path/to/python.
 PY="${PYTHON:-python3}"
 
+# The SQL migration steps, in the order they run. The preflight check
+# requires every one of them before anything is dropped.
+INNODB_MIGRATION="$SCRIPT_DIR/convert_to_innodb.sql"
+PK_MIGRATION="$SCRIPT_DIR/rename_pk_columns.sql"
+LINK_TYPE_MIGRATION="$SCRIPT_DIR/alter_link_type_table.sql"
+NOTE_MIGRATION="$SCRIPT_DIR/create_code_note_table.sql"
+CORRECTION_MIGRATION="$SCRIPT_DIR/create_code_correction_tables.sql"
+AUTHOR_MIGRATION="$SCRIPT_DIR/create_author_table.sql"
+DROP_COLS_SQL="$SCRIPT_DIR/drop_serialized_columns.sql"
+FT_MIGRATION="$SCRIPT_DIR/create_fulltext_index.sql"
+VIEW_SQL="$SCRIPT_DIR/create_public_codes_view.sql"
+SEED_SQL="$SCRIPT_DIR/seed_mission_keywords.sql"
+LINK_CHECK_SQL="$SCRIPT_DIR/create_link_check_table.sql"
+CODE_ARCHIVE_SQL="$SCRIPT_DIR/create_code_archive_table.sql"
+SHORT_NAME_SQL="$SCRIPT_DIR/add_short_name_column.sql"
+ABUSE_BLOCKER_SQL="$SCRIPT_DIR/create_abuse_blocker_tables.sql"
+SQL_STEPS=("$INNODB_MIGRATION" "$PK_MIGRATION" "$LINK_TYPE_MIGRATION" "$NOTE_MIGRATION" "$CORRECTION_MIGRATION" "$AUTHOR_MIGRATION" "$DROP_COLS_SQL" "$FT_MIGRATION" "$VIEW_SQL" "$SEED_SQL" "$LINK_CHECK_SQL" "$CODE_ARCHIVE_SQL" "$SHORT_NAME_SQL" "$ABUSE_BLOCKER_SQL")
+
 # The Python migration steps; the preflight check imports each of them, so a
 # missing one stops the run before anything is dropped.
 MIGRATE_SCRIPT="$SCRIPT_DIR/migrate_serialized_to_links.py"
@@ -181,6 +199,14 @@ echo -e "${RED}  WARNING: This will PERMANENTLY DELETE all data in '$TARGET_DB'$
 echo -e "${RED}=============================================================================${NC}"
 echo ""
 
+# Every SQL step file must exist; a missing one would leave its table out.
+for sql_step in "${SQL_STEPS[@]}"; do
+    if [[ ! -f "$sql_step" ]]; then
+        print_error "Migration script not found: $sql_step"
+        exit 1
+    fi
+done
+
 # Check the Python steps' imports now, before the database is dropped: load
 # each step script as a module (its main() does not run), plus pytest for the
 # validation step. The schema tests' own imports (ascl_core, SQLAlchemy) are
@@ -246,56 +272,28 @@ print_success "$TARGET_DB now has $TABLE_COUNT tables"
 
 # Convert tables to InnoDB (required for foreign keys)
 print_step "4/22" "Converting tables to InnoDB..."
-INNODB_MIGRATION="$SCRIPT_DIR/convert_to_innodb.sql"
-if [[ -f "$INNODB_MIGRATION" ]]; then
-    mysql $MYSQL_OPTS "$TARGET_DB" < "$INNODB_MIGRATION"
-    print_success "Tables converted to InnoDB"
-else
-    print_warning "Migration script not found: $INNODB_MIGRATION"
-fi
+mysql $MYSQL_OPTS "$TARGET_DB" < "$INNODB_MIGRATION"
+print_success "Tables converted to InnoDB"
 
 # Rename id columns to pk and update table names for v4
 print_step "5/22" "Renaming columns and tables for v4 schema..."
-PK_MIGRATION="$SCRIPT_DIR/rename_pk_columns.sql"
-if [[ -f "$PK_MIGRATION" ]]; then
-    mysql $MYSQL_OPTS "$TARGET_DB" < "$PK_MIGRATION"
-    print_success "Columns and tables renamed"
-else
-    print_warning "Migration script not found: $PK_MIGRATION"
-fi
+mysql $MYSQL_OPTS "$TARGET_DB" < "$PK_MIGRATION"
+print_success "Columns and tables renamed"
 
 # Update link_type table schema
 print_step "6/22" "Updating link_type table schema..."
-LINK_TYPE_MIGRATION="$SCRIPT_DIR/alter_link_type_table.sql"
-if [[ -f "$LINK_TYPE_MIGRATION" ]]; then
-    mysql $MYSQL_OPTS "$TARGET_DB" < "$LINK_TYPE_MIGRATION"
-    print_success "link_type table schema updated"
-else
-    print_warning "Migration script not found: $LINK_TYPE_MIGRATION"
-    print_warning "Skipping link_type table update"
-fi
+mysql $MYSQL_OPTS "$TARGET_DB" < "$LINK_TYPE_MIGRATION"
+print_success "link_type table schema updated"
 
 # Create code_note table (before Python migration so models can load)
 print_step "7/22" "Creating code_note table and migrating notes..."
-NOTE_MIGRATION="$SCRIPT_DIR/create_code_note_table.sql"
-if [[ -f "$NOTE_MIGRATION" ]]; then
-    mysql $MYSQL_OPTS "$TARGET_DB" < "$NOTE_MIGRATION"
-    print_success "code_note table created and notes migrated"
-else
-    print_warning "Migration script not found: $NOTE_MIGRATION"
-    print_warning "Skipping code_note table creation"
-fi
+mysql $MYSQL_OPTS "$TARGET_DB" < "$NOTE_MIGRATION"
+print_success "code_note table created and notes migrated"
 
 # Create code_correction tables (for user-submitted corrections)
 print_step "8/22" "Creating code_correction tables..."
-CORRECTION_MIGRATION="$SCRIPT_DIR/create_code_correction_tables.sql"
-if [[ -f "$CORRECTION_MIGRATION" ]]; then
-    mysql $MYSQL_OPTS "$TARGET_DB" < "$CORRECTION_MIGRATION"
-    print_success "code_correction tables created"
-else
-    print_warning "Migration script not found: $CORRECTION_MIGRATION"
-    print_warning "Skipping code_correction table creation"
-fi
+mysql $MYSQL_OPTS "$TARGET_DB" < "$CORRECTION_MIGRATION"
+print_success "code_correction tables created"
 
 # Run PHP serialization migration
 print_step "9/22" "Migrating PHP-serialized fields to link table..."
@@ -304,13 +302,8 @@ print_success "PHP-serialized fields migrated"
 
 # Create author tables and migrate credit field
 print_step "10/22" "Creating author, orcid_provenance, and code_to_author tables..."
-AUTHOR_MIGRATION="$SCRIPT_DIR/create_author_table.sql"
-if [[ -f "$AUTHOR_MIGRATION" ]]; then
-    mysql $MYSQL_OPTS "$TARGET_DB" < "$AUTHOR_MIGRATION"
-    print_success "Author tables created"
-else
-    print_warning "Migration script not found: $AUTHOR_MIGRATION"
-fi
+mysql $MYSQL_OPTS "$TARGET_DB" < "$AUTHOR_MIGRATION"
+print_success "Author tables created"
 
 print_step "11/22" "Migrating codes.credit to author table..."
 "$PY" "$AUTHOR_MIGRATE_SCRIPT" "$TARGET_DB"
@@ -323,83 +316,43 @@ print_success "Bibcode initials repaired"
 
 # Drop PHP-serialized columns from codes table (data now in link table)
 print_step "13/22" "Dropping migrated PHP-serialized columns..."
-DROP_COLS_SQL="$SCRIPT_DIR/drop_serialized_columns.sql"
-if [[ -f "$DROP_COLS_SQL" ]]; then
-    mysql $MYSQL_OPTS "$TARGET_DB" < "$DROP_COLS_SQL"
-    print_success "PHP-serialized columns dropped"
-else
-    print_warning "Migration script not found: $DROP_COLS_SQL"
-fi
+mysql $MYSQL_OPTS "$TARGET_DB" < "$DROP_COLS_SQL"
+print_success "PHP-serialized columns dropped"
 
 # Add fulltext index for search (moved to end - slow operation)
 print_step "14/22" "Adding fulltext search index..."
-FT_MIGRATION="$SCRIPT_DIR/create_fulltext_index.sql"
-if [[ -f "$FT_MIGRATION" ]]; then
-    mysql $MYSQL_OPTS "$TARGET_DB" < "$FT_MIGRATION"
-    print_success "Fulltext index created"
-else
-    print_warning "Migration script not found: $FT_MIGRATION"
-fi
+mysql $MYSQL_OPTS "$TARGET_DB" < "$FT_MIGRATION"
+print_success "Fulltext index created"
 
 # Create public_codes view
 print_step "15/22" "Creating public_codes view..."
-VIEW_SQL="$SCRIPT_DIR/create_public_codes_view.sql"
-if [[ -f "$VIEW_SQL" ]]; then
-    mysql $MYSQL_OPTS "$TARGET_DB" < "$VIEW_SQL"
-    print_success "public_codes view created"
-else
-    print_warning "Migration script not found: $VIEW_SQL"
-fi
+mysql $MYSQL_OPTS "$TARGET_DB" < "$VIEW_SQL"
+print_success "public_codes view created"
 
 # Seed mission/survey keywords not in v3
 print_step "16/22" "Seeding mission/survey keywords..."
-SEED_SQL="$SCRIPT_DIR/seed_mission_keywords.sql"
-if [[ -f "$SEED_SQL" ]]; then
-    mysql $MYSQL_OPTS "$TARGET_DB" < "$SEED_SQL"
-    print_success "Mission/survey keywords seeded"
-else
-    print_warning "Migration script not found: $SEED_SQL"
-fi
+mysql $MYSQL_OPTS "$TARGET_DB" < "$SEED_SQL"
+print_success "Mission/survey keywords seeded"
 
 # Create link_check table (for link checker results)
 print_step "17/22" "Creating link_check table..."
-LINK_CHECK_SQL="$SCRIPT_DIR/create_link_check_table.sql"
-if [[ -f "$LINK_CHECK_SQL" ]]; then
-    mysql $MYSQL_OPTS "$TARGET_DB" < "$LINK_CHECK_SQL"
-    print_success "link_check table created"
-else
-    print_warning "Migration script not found: $LINK_CHECK_SQL"
-fi
+mysql $MYSQL_OPTS "$TARGET_DB" < "$LINK_CHECK_SQL"
+print_success "link_check table created"
 
 # Create code_archive table (for icecave archival status)
 print_step "18/22" "Creating code_archive table..."
-CODE_ARCHIVE_SQL="$SCRIPT_DIR/create_code_archive_table.sql"
-if [[ -f "$CODE_ARCHIVE_SQL" ]]; then
-    mysql $MYSQL_OPTS "$TARGET_DB" < "$CODE_ARCHIVE_SQL"
-    print_success "code_archive table created"
-else
-    print_warning "Migration script not found: $CODE_ARCHIVE_SQL"
-fi
+mysql $MYSQL_OPTS "$TARGET_DB" < "$CODE_ARCHIVE_SQL"
+print_success "code_archive table created"
 
 # Add short_name column and populate from GitHub repo names
 print_step "19/22" "Adding short_name column to codes table..."
-SHORT_NAME_SQL="$SCRIPT_DIR/add_short_name_column.sql"
-if [[ -f "$SHORT_NAME_SQL" ]]; then
-    mysql $MYSQL_OPTS "$TARGET_DB" < "$SHORT_NAME_SQL"
-    print_success "short_name column added and populated from GitHub repos"
-else
-    print_warning "Migration script not found: $SHORT_NAME_SQL"
-fi
+mysql $MYSQL_OPTS "$TARGET_DB" < "$SHORT_NAME_SQL"
+print_success "short_name column added and populated from GitHub repos"
 
 # Create abuse blocker tables (per-IP rate limiter for the Flask app)
 print_step "20/22" "Creating abuse blocker tables..."
-ABUSE_BLOCKER_SQL="$SCRIPT_DIR/create_abuse_blocker_tables.sql"
-if [[ -f "$ABUSE_BLOCKER_SQL" ]]; then
-    mysql $MYSQL_OPTS "$TARGET_DB" < "$ABUSE_BLOCKER_SQL"
-    print_success "abuse blocker tables created (ip_error_event, ip_block)"
-else
-    print_warning "Migration script not found: $ABUSE_BLOCKER_SQL"
-fi
+mysql $MYSQL_OPTS "$TARGET_DB" < "$ABUSE_BLOCKER_SQL"
+print_success "abuse blocker tables created (ip_error_event, ip_block)"
 
 # Run validation tests
 print_step "21/22" "Running migration validation tests..."
