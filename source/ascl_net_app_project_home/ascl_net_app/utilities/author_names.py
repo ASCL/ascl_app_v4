@@ -1,14 +1,61 @@
-"""Author names in the ASCL credit format, 'Family, Given M.'"""
+"""Author names in the ASCL credit format, 'Family, Given M.'
+
+The app (typed, ADS and ORCID names) and the v3 -> v4 migration
+(codes.credit -> the author table) both split names here, so they agree.
+"""
 
 import re
+from dataclasses import dataclass
 
+import nameparser
 from nameparser import parse
+
+# 2.8 also has parse() but splits names differently; before 2.8 there is none.
+if nameparser.__version__.split(".")[0] != "3":
+	raise ImportError(f'nameparser {nameparser.__version__} found; needs "nameparser>=3,<4"')
 
 # A nickname in parentheses (ASCII or full-width), double quotes, or single
 # quotes around a whole word (so the apostrophe in "D'Arcy" stays).
 _NICKNAME = re.compile(r'''\s*(?:[(（][^)）]*[)）]|["“][^"”]*["”]|(?<!\S)['‘][^'’]*['’](?!\S))''')
 # Between joined initials: "B.A." -> "B." "A."; "J.-P." stays whole.
 _AFTER_INITIAL = re.compile(r"(?<=\.)(?=[^\s.\-])")
+# Generational suffixes, as written after a second comma ("Gott, J. Richard,
+# III") or at the end of the family name ("Allam Jr, Tarek").
+_SUFFIX = re.compile(r"^(?:Jr\.?|Sr\.?|II|III|IV)$")
+# Family-name particles that some credits put after the given names
+# ("Lalla, Niccolò Di"); moved to the front of the family name. "San" is not
+# here: in "Chu, Chung San" it is a given name.
+_PARTICLES = {"al", "da", "das", "de", "del", "della", "den", "der", "di", "do",
+	"dos", "du", "el", "la", "le", "ten", "ter", "van", "von"}
+# Zero-width characters pasted in with some names.
+_ZERO_WIDTH = re.compile("[\u200b\u200c\u200d\u2060\ufeff]")
+# Words that mark an organization rather than a person ("LIGO Scientific
+# Collaboration", "SunPy Development Team"); such a name is kept as written.
+_ORGANIZATION = re.compile(
+	r"\b(?:collaboration|consortium|team|group|community|developers|contributors"
+	r"|cent(?:er|re)|universit(?:y|ies|ad|é)|institut[a-z]*|observator(?:y|ies)"
+	r"|laborator(?:y|ies)|division|department|branch|project|initiative"
+	r"|facility|archive|inc\.|corporation|nasa)\b",
+	re.IGNORECASE,
+)
+
+
+@dataclass
+class AuthorName:
+	given: str = ""
+	middle: str = ""
+	family: str = ""
+	suffix: str = ""
+	title: str = ""
+
+
+def _given_tokens(given_names):
+	"""Given names as tokens: nicknames removed, joined initials split."""
+	return [
+		part
+		for token in _NICKNAME.sub("", given_names).split()
+		for part in _AFTER_INITIAL.split(token)
+	]
 
 
 def _initials(names):
@@ -26,18 +73,74 @@ def _render(family, given, middle):
 	return family or " ".join(given_parts)
 
 
-def normalize_author_name(name_input):
-	"""Parse an author name and render it as 'Family Suffix, Given M.'
+def _from_given_names(family, given_names, suffix=""):
+	tokens = _given_tokens(given_names)
+	# Trailing suffix or particles belong to the family name, but the first
+	# given name always stays (a given name such as "De").
+	if not suffix and len(tokens) > 1 and _SUFFIX.match(tokens[-1]):
+		suffix = tokens.pop()
+	particles = []
+	while len(tokens) > 1 and tokens[-1].lower() in _PARTICLES:
+		particles.insert(0, tokens.pop())
+	if particles:
+		family = " ".join(particles + [family])
+	return AuthorName(
+		given=tokens[0] if tokens else "",
+		middle=" ".join(tokens[1:]),
+		family=family,
+		suffix=suffix,
+	)
 
-	Returns (normalized, parsed), where parsed is nameparser's ParsedName.
-	A name with no parsed parts is returned as given.
+
+def is_organization(name):
+	# One word before a comma is a surname, even a keyword one ("Branch, David").
+	if re.match(r"[^\s,]+,", name.strip()):
+		return False
+	return bool(_ORGANIZATION.search(name))
+
+
+def split_author_name(name_input):
+	"""Split one author name into given, middle, family and suffix.
+
+	- An organization keeps its whole name as the family name.
+	- 'Family, Given' (the ASCL and ADS form): everything before the first
+	  comma is the family name, as written, so the parser's title and
+	  particle guesses cannot override the comma; a generational suffix after
+	  a second comma or at the end of the family name is the suffix.
+	  Particles written after the given names ("Lalla, Niccolò Di") join the
+	  front of the family name.
+	- Anything else, including a comma form with more parts than that or
+	  with "and" or "&" (several people in one entry), is left to nameparser.
 	"""
-	name = parse(name_input)
-	family = name.family
-	if name.suffix:
-		family = f"{family} {name.suffix}"
-	normalized = _render(family, name.given, name.middle) or name_input
-	return normalized, name
+	name = " ".join(_ZERO_WIDTH.sub("", name_input).split())
+	if is_organization(name):
+		return AuthorName(family=name)
+
+	parts = [p.strip() for p in name.split(",")]
+	several_people = re.search(r"\band\b|&", name, re.IGNORECASE)
+	if len(parts) in (2, 3) and parts[0] and parts[1] and not several_people:
+		suffix = parts[2] if len(parts) == 3 else ""
+		if not suffix or _SUFFIX.match(suffix):
+			family_words = parts[0].split()
+			if not suffix and len(family_words) > 1 and _SUFFIX.match(family_words[-1]):
+				suffix = family_words.pop()
+			return _from_given_names(" ".join(family_words), parts[1], suffix)
+
+	parsed = parse(name)
+	return AuthorName(parsed.given, parsed.middle, parsed.family, parsed.suffix, parsed.title)
+
+
+def normalize_author_name(name_input):
+	"""Render an author name as 'Family Suffix, Given M.'
+
+	Returns (normalized, AuthorName). An organization, or a name with no
+	parsed parts, is returned as written.
+	"""
+	name = split_author_name(name_input)
+	if is_organization(name_input):
+		return name.family, name
+	family = f"{name.family} {name.suffix}" if name.suffix else name.family
+	return _render(family, name.given, name.middle) or name_input, name
 
 
 def format_author_name(given_names, family_name):
@@ -49,12 +152,5 @@ def format_author_name(given_names, family_name):
 	drop a given name such as 'De'. Nicknames are removed, joined initials
 	split, the first given name kept and the rest initialed.
 	"""
-	family = family_name.strip()
-	tokens = [
-		part
-		for token in _NICKNAME.sub("", given_names).split()
-		for part in _AFTER_INITIAL.split(token)
-	]
-	if not tokens:
-		return family
-	return _render(family, tokens[0], " ".join(tokens[1:]))
+	name = _from_given_names(family_name.strip(), given_names)
+	return _render(name.family, name.given, name.middle)

@@ -3,12 +3,15 @@
 Migrate codes.credit to the author and code_to_author tables.
 
 Splits the semicolon-delimited credit field into individual author rows,
-uses the nameparser library to parse each name into given/middle/family,
+splits each name into given/middle/family with the app's
+ascl_net_app.utilities.author_names (so the author table agrees with the
+names the app normalizes),
 and creates code_to_author join records preserving display order.
 
 Prerequisites:
     - Run create_author_table.sql first to create the tables.
-    - pip install "nameparser>=3,<4" mysqlclient
+    - The app's requirements.txt installed (nameparser 3.x; mysqlclient or
+      pymysql).
 
 Usage:
     python migrate_credit_to_authors.py DATABASE [--dry-run]
@@ -17,17 +20,11 @@ Usage:
 import sys
 import os
 
-try:
-    import nameparser
-except ImportError:
-    print('ERROR: nameparser module not found. Install with: pip install "nameparser>=3,<4"')
-    sys.exit(1)
-# Before 2.8 there is no parse(); 2.8 has it but splits names differently.
-# The author table is built with 3.x.
-if nameparser.__version__.split(".")[0] != "3":
-    print(f'ERROR: nameparser {nameparser.__version__} found; needs "nameparser>=3,<4"')
-    sys.exit(1)
-from nameparser import parse as parse_name
+APP_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                       "..", "source", "ascl_net_app_project_home")
+sys.path.insert(0, APP_DIR)
+# Raises ImportError unless nameparser is 3.x.
+from ascl_net_app.utilities.author_names import split_author_name  # noqa: E402
 
 try:
     import MySQLdb
@@ -100,7 +97,7 @@ def migrate_credit_to_authors(cursor, dry_run=False):
             if name in author_cache:
                 author_pk = author_cache[name]
             else:
-                parsed = parse_name(name)
+                parsed = split_author_name(name)
                 given = parsed.given or None
                 middle = parsed.middle or None
                 family = parsed.family or None

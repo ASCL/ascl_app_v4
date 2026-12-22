@@ -15,6 +15,16 @@ from ascl_net_app.utilities.author_names import normalize_author_name
 	# Joined initials are given + middle, not a degree suffix like "B.A."
 	("Bassett, B.A.", "Bassett, B. A."),
 	("Madonna", "Madonna"),
+	# "Family, Given" trusts the comma: no title guess ("Lady"), no particle
+	# guess ("San" is a given name here)
+	("Henao, Lady", "Henao, Lady"),
+	("Chu, Chung San", "Chu, Chung S."),
+	# a particle written after the given names joins the family name
+	("Lalla, Niccolò Di", "Di Lalla, Niccolò"),
+	("Westin, Paul III", "Westin III, Paul"),
+	# organizations are kept as written; a one-word surname is not one
+	("LIGO Scientific Collaboration", "LIGO Scientific Collaboration"),
+	("Branch, David", "Branch, David"),
 ])
 def test_normalize_author_name(raw, normalized):
 	assert normalize_author_name(raw)[0] == normalized
