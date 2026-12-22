@@ -194,7 +194,7 @@ for path in sys.argv[1:]:
     spec.loader.exec_module(importlib.util.module_from_spec(spec))
 PYCHECK
 then
-    print_error "$PY cannot import what the Python steps need (see above). Set PYTHON=/path/to/python."
+    print_error "$PY is not set up for the Python steps (see above). Set PYTHON=/path/to/python."
     exit 1
 fi
 

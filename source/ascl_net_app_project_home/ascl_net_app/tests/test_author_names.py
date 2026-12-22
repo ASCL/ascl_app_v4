@@ -20,18 +20,23 @@ def test_normalize_author_name(raw, normalized):
 	assert normalize_author_name(raw)[0] == normalized
 
 
-# ORCID gives given and family names separately (a missing one as null); a
-# compound family name stays whole instead of being re-parsed.
-@pytest.mark.parametrize("given, family, name", [
-	("María", "García López", "García López, María"),
-	("John Quincy", "Smith", "Smith, John Q."),
-	(None, "Smith", "Smith"),
+def _orcid_name(given, family):
+	return {"given-names": {"value": given}, "family-name": {"value": family}}
+
+
+# ORCID gives given and family names separately, a missing one as null and a
+# private name as a null "name"; a compound family name stays whole instead of
+# being re-parsed. None for the expected name means found: false.
+@pytest.mark.parametrize("orcid_name, name", [
+	(_orcid_name("María", "García López"), "García López, María"),
+	(_orcid_name("John Quincy", "Smith"), "Smith, John Q."),
+	(_orcid_name(None, "Smith"), "Smith"),
+	(_orcid_name("William (Bill)", "Smith"), "Smith, William"),
+	(_orcid_name("B.A.", "Bassett"), "Bassett, B. A."),
+	(None, None),
 ])
-def test_orcid_lookup_name(client, monkeypatch, given, family, name):
-	record = {"person": {"name": {
-		"given-names": {"value": given},
-		"family-name": {"value": family},
-	}}}
+def test_orcid_lookup_name(client, monkeypatch, orcid_name, name):
+	record = {"person": {"name": orcid_name}}
 
 	class Response:
 		status_code = 200
@@ -40,8 +45,10 @@ def test_orcid_lookup_name(client, monkeypatch, given, family, name):
 
 	monkeypatch.setattr(requests, "get", lambda *args, **kwargs: Response())
 	data = client.get("/api/orcid_lookup/0000-0002-1825-0097").get_json()
-	assert data["found"] is True
-	assert data["name"] == name
+	assert data["found"] is (name is not None)
+	assert data.get("name") == name
+	if name is None:
+		assert data["error"] == "No name found for this ORCID"
 
 
 def test_public_normalize_name_endpoint(client):

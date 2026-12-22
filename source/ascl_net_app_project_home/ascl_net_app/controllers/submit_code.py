@@ -264,8 +264,9 @@ def public_orcid_lookup(orcid_id):
 		data = response.json()
 
 		# Extract name
-		person = data.get("person", {})
-		name_obj = person.get("name", {})
+		# ORCID sends null for a name the researcher keeps private
+		person = data.get("person") or {}
+		name_obj = person.get("name") or {}
 		# ORCID sends "value": null for a name that is not given
 		given = (name_obj.get("given-names") or {}).get("value") or ""
 		family = (name_obj.get("family-name") or {}).get("value") or ""

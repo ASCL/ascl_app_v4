@@ -18,9 +18,15 @@ import sys
 import os
 
 try:
+    import nameparser
     from nameparser import parse as parse_name
 except ImportError:
     print('ERROR: nameparser module not found. Install with: pip install "nameparser>=3,<4"')
+    sys.exit(1)
+# 2.8 also has parse(), but splits names differently; the author table is
+# built with 3.x.
+if nameparser.__version__.split(".")[0] != "3":
+    print(f'ERROR: nameparser {nameparser.__version__} found; needs "nameparser>=3,<4"')
     sys.exit(1)
 
 try:

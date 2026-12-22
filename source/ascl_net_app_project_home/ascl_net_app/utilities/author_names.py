@@ -36,8 +36,12 @@ def format_author_name(given_names, family_name):
 	"""Render names that arrive already split (as ORCID gives them).
 
 	The family name is used as given, so a compound surname such as
-	'García López' is not re-parsed; the first given name is kept and the
-	rest become initials.
+	'García López' is not re-parsed. The given names are parsed in the
+	'Family, Given' form, which drops nicknames ('William (Bill)') and splits
+	joined initials ('B.A.'), as normalize_author_name() does.
 	"""
-	first, _, middle = given_names.strip().partition(" ")
-	return _render(family_name.strip(), first, middle)
+	family = family_name.strip()
+	if not given_names.strip():
+		return family
+	name = parse(f"{family}, {given_names}")
+	return _render(family, name.given, name.middle)
