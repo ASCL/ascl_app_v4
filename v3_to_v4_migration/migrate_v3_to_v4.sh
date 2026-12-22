@@ -182,7 +182,10 @@ echo ""
 
 # Check the Python steps' imports now, before the database is dropped: load
 # each step script as a module (its main() does not run), plus pytest for the
-# validation step.
+# validation step. The schema tests' own imports (ascl_core, SQLAlchemy) are
+# not checked here: importing them connects to the database, which may not
+# exist yet, and if they fail at step 21 the database is already fully
+# migrated, which that step reports.
 if ! "$PY" - "$MIGRATE_SCRIPT" "$AUTHOR_MIGRATE_SCRIPT" "$BIBCODE_FIX_SCRIPT" <<'PYCHECK'
 import importlib.util, sys
 import pytest
