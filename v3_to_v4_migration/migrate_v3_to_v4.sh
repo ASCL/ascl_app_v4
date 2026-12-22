@@ -32,7 +32,7 @@
 #
 # Requirements:
 #   - MySQL credentials in ~/.my.cnf under [client_ascl_root] section
-#   - Python 3.11+ with phpserialize, mysqlclient or pymysql, "nameparser>=3,<4" and pytest (checked before anything is dropped)
+#   - Python 3.11+ with what the Python steps import (phpserialize, "nameparser>=3,<4", mysqlclient or pymysql, the app package for fix_bibcode_initials.py) and pytest; checked before anything is dropped
 #
 # =============================================================================
 
@@ -46,6 +46,11 @@ DEFAULT_TARGET_DB="ascl_db_v4"
 # Interpreter for the Python steps; it needs phpserialize, nameparser, pytest
 # and mysqlclient or pymysql. Override with PYTHON=/path/to/python.
 PY="${PYTHON:-python3}"
+
+# The Python migration steps; the preflight check imports each of them.
+MIGRATE_SCRIPT="$SCRIPT_DIR/migrate_serialized_to_links.py"
+AUTHOR_MIGRATE_SCRIPT="$SCRIPT_DIR/migrate_credit_to_authors.py"
+BIBCODE_FIX_SCRIPT="$SCRIPT_DIR/fix_bibcode_initials.py"
 
 # Colors for output
 RED='\033[0;31m'
@@ -175,16 +180,18 @@ echo -e "${RED}  WARNING: This will PERMANENTLY DELETE all data in '$TARGET_DB'$
 echo -e "${RED}=============================================================================${NC}"
 echo ""
 
-# Check the Python steps' modules now, before the database is dropped.
-if ! "$PY" -c '
-import phpserialize, pytest
-from nameparser import parse
-try:
-    import MySQLdb
-except ImportError:
-    import pymysql
-'; then
-    print_error "$PY lacks a module the Python steps need (phpserialize, pytest, nameparser>=3,<4, mysqlclient or pymysql). Set PYTHON=/path/to/python."
+# Check the Python steps' imports now, before the database is dropped: load
+# each step script as a module (its main() does not run), plus pytest for the
+# validation step.
+if ! "$PY" - "$MIGRATE_SCRIPT" "$AUTHOR_MIGRATE_SCRIPT" "$BIBCODE_FIX_SCRIPT" <<'PYCHECK'
+import importlib.util, sys
+import pytest
+for path in sys.argv[1:]:
+    spec = importlib.util.spec_from_file_location("migration_step", path)
+    spec.loader.exec_module(importlib.util.module_from_spec(spec))
+PYCHECK
+then
+    print_error "$PY cannot import what the Python steps need (see above). Set PYTHON=/path/to/python."
     exit 1
 fi
 
@@ -288,7 +295,6 @@ fi
 
 # Run PHP serialization migration
 print_step "9/22" "Migrating PHP-serialized fields to link table..."
-MIGRATE_SCRIPT="$SCRIPT_DIR/migrate_serialized_to_links.py"
 if [[ -f "$MIGRATE_SCRIPT" ]]; then
     "$PY" "$MIGRATE_SCRIPT" "$TARGET_DB"
     print_success "PHP-serialized fields migrated"
@@ -308,7 +314,6 @@ else
 fi
 
 print_step "11/22" "Migrating codes.credit to author table..."
-AUTHOR_MIGRATE_SCRIPT="$SCRIPT_DIR/migrate_credit_to_authors.py"
 if [[ -f "$AUTHOR_MIGRATE_SCRIPT" ]]; then
     "$PY" "$AUTHOR_MIGRATE_SCRIPT" "$TARGET_DB"
     print_success "Credit field migrated to authors"
@@ -318,7 +323,6 @@ fi
 
 # Repair bibcodes v3 left without a valid final letter (diacritic surnames)
 print_step "12/22" "Repairing bibcode initials..."
-BIBCODE_FIX_SCRIPT="$SCRIPT_DIR/fix_bibcode_initials.py"
 if [[ ! -f "$BIBCODE_FIX_SCRIPT" ]]; then
     print_error "Migration script not found: $BIBCODE_FIX_SCRIPT"
     exit 1

@@ -266,8 +266,9 @@ def public_orcid_lookup(orcid_id):
 		# Extract name
 		person = data.get("person", {})
 		name_obj = person.get("name", {})
-		given = (name_obj.get("given-names") or {}).get("value", "")
-		family = (name_obj.get("family-name") or {}).get("value", "")
+		# ORCID sends "value": null for a name that is not given
+		given = (name_obj.get("given-names") or {}).get("value") or ""
+		family = (name_obj.get("family-name") or {}).get("value") or ""
 
 		if not family:
 			return jsonify({"orcid": orcid_id, "found": False, "error": "No name found for this ORCID"})
